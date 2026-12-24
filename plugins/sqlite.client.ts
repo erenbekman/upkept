@@ -59,7 +59,14 @@ export default defineNuxtPlugin(async () => {
     }
 
     const rt = await db.query('SELECT COUNT(*) AS c FROM reason_tags')
-    if ((rt.values?.[0]?.c ?? 0) === 0) {
+    const cs = await db.query(
+      'SELECT value FROM app_meta WHERE key = ?', ['challenge_start_date'],
+    )
+    const noReasons = (rt.values?.[0]?.c ?? 0) === 0
+    if (noReasons && !cs.values?.length && !localStorage.getItem('locale')) {
+      useLocale().setLocale(localeFor(navigator.language))
+    }
+    if (noReasons) {
       const defaults = tList('reasons')
       for (let i = 0; i < defaults.length; i++) {
         await db.run(
@@ -69,14 +76,10 @@ export default defineNuxtPlugin(async () => {
       }
     }
 
-    const cs = await db.query(
-      'SELECT value FROM app_meta WHERE key = ?', ['challenge_start_date'],
-    )
     if (!cs.values?.length) {
-      const today = new Date().toISOString().slice(0, 10)
       await db.run(
         'INSERT INTO app_meta (key, value) VALUES (?, ?)',
-        ['challenge_start_date', today],
+        ['challenge_start_date', todayStr()],
       )
     }
 

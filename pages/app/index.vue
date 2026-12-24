@@ -197,7 +197,8 @@ async function setAmount(h: Habit, n: number) {
   const amount = Math.max(0, Math.round(n * 100) / 100)
   const s = amountStatus(h.goal!, amount)
   haptic()
-  await write(h, s, s ? { amount } : {})
+  const cur = byHabit.value[h.id]
+  await write(h, s, s === 'partial' ? { amount, reason_tag_id: cur?.reason_tag_id ?? null, note: cur?.note ?? null } : s ? { amount } : {})
 }
 
 const reasonFor = ref<Habit | null>(null)

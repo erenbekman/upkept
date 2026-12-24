@@ -49,9 +49,13 @@ async function create() {
 }
 
 async function remind() {
-  const ok = await reminder.enable(time.value)
-  if (ok) toast(t('reminder.set', { time: time.value }))
-  else toast(t('reminder.denied'), true)
+  try {
+    const ok = await reminder.enable(time.value)
+    if (ok) toast(t('reminder.set', { time: time.value }))
+    else toast(t('reminder.denied'), true)
+  } catch (err: any) {
+    toast(t('reminder.failed', { msg: err?.message ?? '' }), true)
+  }
   emit('done')
 }
 

@@ -1,4 +1,4 @@
-import { daysInMonth, scheduledOn, shiftDate } from './useDates.ts'
+import { daysInMonth, localDay, scheduledOn, shiftDate } from './useDates.ts'
 
 export interface StatHabit { id: number; name: string; created_at: string; color?: string | null; icon?: string | null; days?: number | null }
 export interface StatEntry { habit_id: number; date: string; status: string; reason_tag_id: number | null }
@@ -12,9 +12,8 @@ export interface MonthStats {
   topReasonCount: number
 }
 
-const iso = (v: string | null | undefined) => (v ?? '').slice(0, 10)
 const maxDate = (...d: (string | null | undefined)[]) =>
-  d.map(iso).filter(Boolean).sort().pop() ?? ''
+  d.map(localDay).filter(Boolean).sort().pop() ?? ''
 
 // A day is a "slot" only if the habit could plausibly have been kept that day:
 // inside the month, on/after the habit was created and the challenge started,
@@ -67,6 +66,55 @@ export function monthStats(input: {
     consistency: slots ? Math.round((own.length / slots) * 100) : 0,
     topReasonId,
     topReasonCount,
+  }
+}
+
+export interface PeriodSummary {
+  kept: number
+  activeDays: number
+  bestRun: number
+  consistency: number
+}
+
+export function periodSummary(input: {
+  habits: StatHabit[]
+  entries: StatEntry[]
+  year: number
+  month: number | null
+  today: string
+  challengeStart: string | null
+}): PeriodSummary {
+  const { habits, entries, year, month, today, challengeStart } = input
+  const months = month ? [month] : Array.from({ length: 12 }, (_, i) => i + 1)
+  const active = new Set(habits.map(h => h.id))
+  let slots = 0
+  let filled = 0
+  const keptDates: string[] = []
+  let kept = 0
+  for (const m of months) {
+    const prefix = `${year}-${String(m).padStart(2, '0')}`
+    const own = entries.filter(e => e.date.startsWith(prefix) && active.has(e.habit_id))
+    const stats = monthStats({ habits, entries: own, year, month: m, today, challengeStart })
+    slots += stats.slots
+    filled += stats.filled
+    for (const e of own) {
+      if (e.status !== 'done' && e.status !== 'partial') continue
+      kept++
+      keptDates.push(e.date)
+    }
+  }
+  const days = [...new Set(keptDates)].sort()
+  let bestRun = 0
+  let run = 0
+  days.forEach((d, i) => {
+    run = i && shiftDate(days[i - 1], 1) === d ? run + 1 : 1
+    bestRun = Math.max(bestRun, run)
+  })
+  return {
+    kept,
+    activeDays: days.length,
+    bestRun,
+    consistency: slots ? Math.round((filled / slots) * 100) : 0,
   }
 }
 

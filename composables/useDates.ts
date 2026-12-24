@@ -9,6 +9,11 @@ export function todayStr(d = new Date()): string {
   return `${y}-${m}-${day}`
 }
 
+export function localDay(stamp: string | null | undefined): string {
+  if (!stamp || stamp.length <= 10) return stamp ?? ''
+  return todayStr(new Date(`${stamp.replace(' ', 'T').replace(/Z$/, '')}Z`))
+}
+
 // null if the date is before challenge start. Parsed as UTC so a DST shift in
 // between can't turn 24h into 23h and drop a day.
 export function challengeDay(startDate: string, today = todayStr()): number | null {

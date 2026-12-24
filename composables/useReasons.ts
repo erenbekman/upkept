@@ -22,7 +22,8 @@ export function useReasons() {
     return db.run('UPDATE reason_tags SET sort_order = ? WHERE id = ?', [sortOrder, id])
   }
 
-  function remove(id: number) {
+  async function remove(id: number) {
+    await db.run('UPDATE entries SET reason_tag_id = NULL WHERE reason_tag_id = ?', [id])
     return db.run('DELETE FROM reason_tags WHERE id = ?', [id])
   }
 

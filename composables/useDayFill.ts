@@ -1,4 +1,4 @@
-import { scheduledOn } from './useDates.ts'
+import { localDay, scheduledOn } from './useDates.ts'
 
 export interface FillHabit { id: number; color: string | null; days: number | null; goal: number | null; kind: string; created_at: string }
 export interface FillEntry { habit_id: number; date: string; status: string; amount: number | null }
@@ -13,7 +13,7 @@ export function habitWeight(h: Pick<FillHabit, 'goal' | 'kind'>, e: Pick<FillEnt
 
 export function plannedOn(h: FillHabit, date: string, entry?: FillEntry | null): boolean {
   if (entry) return true
-  if (h.created_at && h.created_at.slice(0, 10) > date) return false
+  if (h.created_at && localDay(h.created_at) > date) return false
   return scheduledOn(h.days, date)
 }
 

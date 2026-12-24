@@ -78,21 +78,23 @@ function pick(h: Habit, s: EntryStatus) {
   return write(h, s, counting(h) && s === 'done' ? { amount: h.goal } : {})
 }
 
+const noteOf = (h: Habit) => notes.value[h.id]?.trim() || null
+
 function setAmount(h: Habit, n: number) {
   const amount = Math.max(0, Math.round(n * 100) / 100)
   const s = amountStatus(h.goal!, amount)
-  return write(h, s, { amount })
+  return write(h, s, { amount, reason_tag_id: byHabit.value[h.id]?.reason_tag_id ?? null, note: noteOf(h) })
 }
 
 function pickReason(h: Habit, id: number) {
   const e = byHabit.value[h.id]
-  return write(h, e?.status ?? 'missed', { amount: e?.amount ?? null, reason_tag_id: e?.reason_tag_id === id ? null : id, note: e?.note ?? null })
+  return write(h, e?.status ?? 'missed', { amount: e?.amount ?? null, reason_tag_id: e?.reason_tag_id === id ? null : id, note: noteOf(h) })
 }
 
 function saveNote(h: Habit) {
   const e = byHabit.value[h.id]
   if (!e) return
-  return write(h, e.status, { reason_tag_id: e.reason_tag_id, amount: e.amount, note: notes.value[h.id]?.trim() || null })
+  return write(h, e.status, { reason_tag_id: e.reason_tag_id, amount: e.amount, note: noteOf(h) })
 }
 
 const unlogged = computed(() => planned.value.filter(h => !statusOf(h)))

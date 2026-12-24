@@ -153,7 +153,7 @@ struct Day {
     }
 
     var doneToday: Int { habits.filter { status($0, today) == "done" }.count }
-    var activeToday: Int { habits.filter { status($0, today) != "rest" }.count }
+    var activeToday: Int { plannedToday.filter { status($0, today) != "rest" }.count }
     var allDone: Bool { activeToday > 0 && doneToday == activeToday }
 
     var summary: String {

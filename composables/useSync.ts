@@ -1,4 +1,5 @@
 import { DATA_VERSION } from '~/db/schema'
+import type { Backup } from '~/composables/useBackup'
 
 // Web: same-origin so /api hits the Pages Functions on whatever domain served
 // the app (up-kept.app, *.pages.dev). Native (Capacitor/Tauri) loads from a
@@ -64,26 +65,33 @@ export function useSync() {
     if (import.meta.client) localStorage.setItem(AT_KEY, String(lastAt.value))
   }
 
+  async function fetchRemote(c: string) {
+    const res = await fetch(`${API_BASE}/sync/${encodeURIComponent(c)}`)
+    if (!res.ok) throw new Error(`GET ${res.status}`)
+    const remote = await res.json()
+    const doc = remote.exists ? JSON.parse(remote.data) : null
+    return { doc, mutatedAt: Number(remote.mutatedAt), newer: !!doc && (Number(doc.schema_version) || 1) > DATA_VERSION }
+  }
+
+  async function pull(doc: Backup, mutatedAt: number, lm: number, keepHealthLinks: boolean) {
+    await backup.importAll(doc, keepHealthLinks)
+    if (localMut() === lm) setLocalMut(mutatedAt)
+    markSynced()
+    dataVersion.value++
+  }
+
   // Pull if the cloud copy changed more recently than ours; otherwise push.
   async function run(): Promise<boolean> {
     status.value = 'syncing'
     try {
-      const res = await fetch(`${API_BASE}/sync/${code.value}`)
-      if (!res.ok) throw new Error(`GET ${res.status}`)
-      const remote = await res.json()
+      const { doc, mutatedAt, newer } = await fetchRemote(code.value!)
       const lm = localMut()
-
-      const doc = remote.exists ? JSON.parse(remote.data) : null
-      if (doc && (Number(doc.schema_version) || 1) > DATA_VERSION) {
+      if (newer) {
         status.value = 'outdated'
         return false
       }
-
-      if (doc && Number(remote.mutatedAt) > lm) {
-        await backup.importAll(doc)
-        setLocalMut(Number(remote.mutatedAt))
-        markSynced()
-        dataVersion.value++
+      if (doc && mutatedAt > lm) {
+        await pull(doc, mutatedAt, lm, true)
         return true
       }
 
@@ -99,12 +107,26 @@ export function useSync() {
         return false
       }
       if (!put.ok) throw new Error(`PUT ${put.status}`)
+      if (localMut() !== lm) return code.value ? run() : false
       setLocalMut(stamp)
       markSynced()
       return true
     } catch {
       status.value = 'error'
       return false
+    }
+  }
+
+  async function link(c: string): Promise<'ok' | 'missing' | 'outdated' | 'error'> {
+    try {
+      const { doc, mutatedAt, newer } = await fetchRemote(c)
+      if (!doc) return 'missing'
+      if (newer) return 'outdated'
+      await pull(doc, mutatedAt, localMut(), false)
+      setCode(c)
+      return 'ok'
+    } catch {
+      return 'error'
     }
   }
 
@@ -116,5 +138,5 @@ export function useSync() {
     return inFlight
   }
 
-  return { code, status, lastAt, dataVersion, generateCode, setCode, sync }
+  return { code, status, lastAt, dataVersion, generateCode, setCode, link, sync }
 }

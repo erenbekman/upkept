@@ -221,3 +221,11 @@ test('alışkanlık renkleri iki temada da kartta görünür ve eşit ağırlık
     assert.ok(Math.abs(L - 0.62) <= 0.03, `${c} L=${L.toFixed(2)} — palet L≈0.62 tutuyor`)
   }
 })
+
+const appCss = readFileSync(new URL('../assets/app.css', import.meta.url), 'utf8')
+for (const [, id, ink] of appCss.matchAll(/html\.k-app\[data-accent="(rose|plum|forest|amber)"\] \{ --k-accent: #[0-9a-f]{6}; --k-accent-ink: (#[0-9a-f]{6}); \}/g)) {
+  test(`Plus rengi ${id}: açık zeminde AA`, () => assert.ok(ratio(ink, '#f3f4f6') >= 4.5))
+}
+for (const [, id, ink] of appCss.matchAll(/html\.k-app\[data-theme="dark"\]\[data-accent="(rose|plum|forest|amber)"\] \{ --k-accent-ink: (#[0-9a-f]{6}); \}/g)) {
+  test(`Plus rengi ${id}: koyu zeminde AA`, () => assert.ok(ratio(ink, '#0e0f12') >= 4.5))
+}

@@ -1,10 +1,11 @@
+let timer: ReturnType<typeof setTimeout>
+
 export function useToast() {
   const msg = useState<string | null>('toast', () => null)
   // Errors stay until dismissed: WCAG asks that a message carrying an error or an
   // action not time out, and "Güncellenemedi — bağlantını kontrol et" is exactly
   // the one a user needs time to read.
   const isError = useState<boolean>('toastError', () => false)
-  let timer: ReturnType<typeof setTimeout>
 
   function show(m: string, error = false) {
     msg.value = m

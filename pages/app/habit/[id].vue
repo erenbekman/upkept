@@ -6,6 +6,7 @@ const route = useRoute()
 const repo = useHabits()
 const entriesRepo = useEntries()
 const reminder = useReminder()
+const health = useHealth()
 const { show: toast } = useToast()
 const router = useRouter()
 
@@ -18,6 +19,11 @@ const reasons = ref<ReasonTag[]>([])
 const draft = ref<HabitDraft | null>(null)
 const missing = ref(false)
 
+let saved = ''
+let linkedMetric: string | null = null
+const snapshot = (d: HabitDraft) => JSON.stringify([draftFields(d), d.remind])
+const loadHistory = async () => (await entriesRepo.getRange('2000-01-01', today)).filter(e => e.habit_id === id)
+
 async function load() {
   const active = await repo.listActive()
   const archived = await repo.listArchived()
@@ -25,11 +31,18 @@ async function load() {
   habit.value = [...active, ...archived].find(h => h.id === id) ?? null
   missing.value = !habit.value
   if (!habit.value) return
-  history.value = (await entriesRepo.getRange('2000-01-01', today)).filter(e => e.habit_id === id)
+  history.value = await loadHistory()
   reasons.value = await entriesRepo.listReasons()
-  draft.value = habitDraft(habit.value, habit.value.color ?? HABIT_COLORS[1].hex, reminder.habitTimes.value[id] ?? null)
+  const next = habitDraft(habit.value, habit.value.color ?? HABIT_COLORS[1].hex, reminder.habitTimes.value[id] ?? null)
+  saved = snapshot(next)
+  linkedMetric = habit.value.health_metric
+  draft.value = next
 }
 onMounted(load)
+watch(useSync().dataVersion, async () => {
+  if (saveTimer) await save()
+  await load()
+})
 
 const color = computed(() => draft.value?.color ?? 'var(--k-accent)')
 const streak = computed(() => (habit.value ? currentStreaks([habit.value], history.value, today)[0] : { days: 0, best: 0 }))
@@ -61,22 +74,40 @@ const topReason = computed(() => {
 const streakFill = computed(() => fillGradient(streak.value.best ? streak.value.days / streak.value.best : 0, color.value, 'var(--k-empty)', 6, 84))
 const groups = computed(() => all.value.map(h => h.group_name).filter(Boolean) as string[])
 
-let saveTimer: ReturnType<typeof setTimeout>
-watch(draft, (d, old) => {
-  if (!d || !old || !habit.value) return
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+watch(draft, (d) => {
+  if (!d || !habit.value) return
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => save(d, old), 350)
+  saveTimer = snapshot(d) === saved ? undefined : setTimeout(save, 350)
 }, { deep: true })
 
-async function save(d: HabitDraft, old: HabitDraft) {
-  if (!habit.value) return
+async function save() {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  const d = draft.value
+  if (!habit.value || !d) return
+  saved = snapshot(d)
   const fields = draftFields(d)
   if (!fields.name) fields.name = habit.value.name
   await repo.update(id, fields)
-  if (d.remind !== old.remind && reminder.supported) {
-    const ok = await reminder.setHabitTime(id, d.remind)
-    if (!ok) toast(t('reminder.denied'), true)
+  const metric = fields.health_metric ?? null
+  const relinked = !!metric && metric !== linkedMetric
+  linkedMetric = metric
+  if (relinked && await health.apply().catch(() => false)) history.value = await loadHistory()
+  await saveReminder(d.remind)
+}
+
+async function saveReminder(remind: string | null) {
+  if (!reminder.supported || remind === (reminder.habitTimes.value[id] ?? null)) return
+  let problem: string | null = null
+  try {
+    if (!await reminder.setHabitTime(id, remind)) problem = t('reminder.denied')
+  } catch (err: any) {
+    problem = t('reminder.failed', { msg: err?.message ?? '' })
   }
+  if (!problem) return
+  toast(problem, true)
+  if (draft.value) draft.value = { ...draft.value, remind: reminder.habitTimes.value[id] ?? null }
 }
 
 function back() {
@@ -94,7 +125,7 @@ async function archive() {
   })
   if (!ok) return
   await repo.deactivate(id)
-  if (reminder.habitTimes.value[id]) await reminder.setHabitTime(id, null)
+  if (reminder.habitTimes.value[id]) await reminder.setHabitTime(id, null).catch(() => false)
   toast(t('habits.removed', { name: habit.value.name }))
   back()
 }

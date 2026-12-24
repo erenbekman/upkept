@@ -10,6 +10,7 @@ export interface HabitFields {
   unit?: string | null
   kind?: HabitKind
   group_name?: string | null
+  health_metric?: string | null
 }
 
 export interface Habit {
@@ -24,6 +25,7 @@ export interface Habit {
   unit: string | null
   kind: HabitKind
   group_name: string | null
+  health_metric: string | null
   sort_order: number
   active: number
   created_at: string
@@ -39,6 +41,7 @@ export interface HabitDraft {
   unit: string
   group: string | null
   remind: string | null
+  healthMetric: string | null
 }
 
 export function habitDraft(h: Habit | null, color: string, remind: string | null = null): HabitDraft {
@@ -52,6 +55,7 @@ export function habitDraft(h: Habit | null, color: string, remind: string | null
     unit: h?.unit ?? '',
     group: h?.group_name ?? null,
     remind,
+    healthMetric: h?.health_metric ?? null,
   }
 }
 
@@ -65,6 +69,7 @@ export function draftFields(d: HabitDraft): HabitFields & { name: string } {
     unit: goal ? d.unit.trim().slice(0, 16) || null : null,
     kind: d.kind,
     group_name: d.group?.trim().slice(0, 40) || null,
+    health_metric: goal ? d.healthMetric : null,
   }
 }
 
@@ -127,12 +132,12 @@ export function useHabits() {
 
   async function create(input: HabitFields & { name: string }): Promise<number> {
     await db.run(
-      `INSERT INTO habits (name, target_desc, color, icon, days, goal, unit, kind, group_name, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO habits (name, target_desc, color, icon, days, goal, unit, kind, group_name, health_metric, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.name, input.target_desc ?? null, input.color ?? null, input.icon ?? null,
         normalizeDays(input.days), input.goal ?? null, input.unit ?? null, input.kind ?? 'build',
-        input.group_name ?? null, await nextOrder(),
+        input.group_name ?? null, input.health_metric ?? null, await nextOrder(),
       ],
     )
     return db.lastInsertId()
@@ -141,7 +146,7 @@ export function useHabits() {
   function update(id: number, fields: HabitFields) {
     const sets: string[] = []
     const params: any[] = []
-    for (const key of ['name', 'target_desc', 'color', 'icon', 'goal', 'unit', 'kind', 'group_name'] as const) {
+    for (const key of ['name', 'target_desc', 'color', 'icon', 'goal', 'unit', 'kind', 'group_name', 'health_metric'] as const) {
       if (fields[key] === undefined) continue
       sets.push(`${key} = ?`)
       params.push(fields[key])

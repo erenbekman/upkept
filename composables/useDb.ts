@@ -15,11 +15,18 @@ export function useDb() {
   async function run(sql: string, params: any[] = []) {
     const res = await conn.run(sql, params)
     await save()
-    if (import.meta.client && !(window as any).__upkeptImporting) {
-      localStorage.setItem('upkept_mutated_at', String(Date.now()))
-      window.dispatchEvent(new Event('upkept:mutated'))
-    }
+    touch()
     return res
+  }
+
+  function touch() {
+    localStorage.setItem('upkept_mutated_at', String(Date.now()))
+    window.dispatchEvent(new Event('upkept:mutated'))
+  }
+
+  async function replaceAll(set: { statement: string; values: any[] }[]) {
+    await conn.executeSet(set)
+    await save()
   }
 
   async function lastInsertId(): Promise<number> {
@@ -42,5 +49,5 @@ export function useDb() {
     )
   }
 
-  return { query, run, lastInsertId, getMeta, setMeta }
+  return { query, run, touch, replaceAll, lastInsertId, getMeta, setMeta }
 }

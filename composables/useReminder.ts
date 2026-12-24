@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { LocalNotifications } from '@capacitor/local-notifications'
 
 const KEY = 'reminder_time'
 const HABIT_KEY = 'habit_reminders'
@@ -6,6 +7,8 @@ const MAX_PENDING = 60
 export const DEFAULT_REMINDER = '21:00'
 
 type HabitTimes = Record<string, string>
+
+let queue: Promise<void> = Promise.resolve()
 
 function readHabitTimes(): HabitTimes {
   try {
@@ -31,22 +34,32 @@ export function useReminder() {
   const habits = useHabits()
   const entries = useEntries()
 
-  async function plugin() {
-    return (await import('@capacitor/local-notifications')).LocalNotifications
-  }
-
   async function permitted() {
-    const ln = await plugin()
-    let perm = await ln.checkPermissions()
-    if (perm.display !== 'granted') perm = await ln.requestPermissions()
+    let perm = await LocalNotifications.checkPermissions()
+    if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions()
     return perm.display === 'granted'
   }
 
-  async function reschedule() {
-    if (!supported) return
-    const ln = await plugin()
-    const pending = await ln.getPending()
-    if (pending.notifications.length) await ln.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) })
+  function storeTime(next: string | null) {
+    time.value = next
+    if (next) localStorage.setItem(KEY, next)
+    else localStorage.removeItem(KEY)
+  }
+
+  function storeHabitTimes(next: HabitTimes) {
+    habitTimes.value = next
+    localStorage.setItem(HABIT_KEY, JSON.stringify(next))
+  }
+
+  function reschedule() {
+    if (!supported) return Promise.resolve()
+    queue = queue.catch(() => {}).then(rescheduleOnce)
+    return queue
+  }
+
+  async function rescheduleOnce() {
+    const pending = await LocalNotifications.getPending()
+    if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) })
 
     const list = await habits.listActive()
     const today = todayStr()
@@ -81,32 +94,42 @@ export function useReminder() {
         })
       }
     }
-    if (notifications.length) await ln.schedule({ notifications })
+    if (notifications.length) await LocalNotifications.schedule({ notifications })
   }
 
   async function enable(hhmm: string): Promise<boolean> {
     if (!supported || !(await permitted())) return false
-    time.value = hhmm
-    localStorage.setItem(KEY, hhmm)
-    await reschedule()
+    await changeTime(hhmm)
     return true
   }
 
-  async function disable() {
-    time.value = null
-    localStorage.removeItem(KEY)
-    await reschedule()
+  const disable = () => changeTime(null)
+
+  async function changeTime(next: string | null) {
+    const before = time.value
+    storeTime(next)
+    try {
+      await reschedule()
+    } catch (err) {
+      storeTime(before)
+      throw err
+    }
   }
 
   async function setHabitTime(id: number, hhmm: string | null): Promise<boolean> {
     if (!supported) return false
     if (hhmm && !(await permitted())) return false
-    const next = { ...habitTimes.value }
+    const before = habitTimes.value
+    const next = { ...before }
     if (hhmm) next[id] = hhmm
     else delete next[id]
-    habitTimes.value = next
-    localStorage.setItem(HABIT_KEY, JSON.stringify(next))
-    await reschedule()
+    storeHabitTimes(next)
+    try {
+      await reschedule()
+    } catch (err) {
+      storeHabitTimes(before)
+      throw err
+    }
     return true
   }
 

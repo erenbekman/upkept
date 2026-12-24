@@ -1,7 +1,7 @@
 // npm test
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { monthStats, currentStreaks } from '../composables/useStats.ts'
+import { monthStats, currentStreaks, periodSummary } from '../composables/useStats.ts'
 
 const h = (id, name, created_at) => ({ id, name, created_at })
 const e = (habit_id, date, status, reason_tag_id = null) => ({ habit_id, date, status, reason_tag_id })
@@ -165,4 +165,27 @@ test('unscheduled days bridge a streak without counting', () => {
   const [s] = currentStreaks([habit], entries, '2026-07-07')
   assert.equal(s.days, 3)
   assert.equal(s.best, 3)
+})
+
+test('periodSummary counts kept entries, active days and the best run in one month', () => {
+  const s = periodSummary({
+    ...base,
+    habits: [h(1, 'A', '2026-06-01 09:00:00')],
+    entries: [e(1, '2026-07-01', 'done'), e(1, '2026-07-02', 'partial'), e(1, '2026-07-04', 'done'), e(1, '2026-07-05', 'missed'), e(1, '2026-06-30', 'done')],
+  })
+  assert.equal(s.kept, 3)
+  assert.equal(s.activeDays, 3)
+  assert.equal(s.bestRun, 2)
+  assert.equal(s.consistency, 40)
+})
+
+test('periodSummary spans the whole year when month is null', () => {
+  const s = periodSummary({
+    ...base,
+    month: null,
+    habits: [h(1, 'A', '2026-06-01 09:00:00')],
+    entries: [e(1, '2026-06-30', 'done'), e(1, '2026-07-01', 'done')],
+  })
+  assert.equal(s.kept, 2)
+  assert.equal(s.bestRun, 2)
 })

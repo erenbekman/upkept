@@ -27,6 +27,8 @@ export function tList<T = string>(key: string): T[] {
 export const dateLocale = () => (locale.value === 'en' ? 'en-US' : 'tr-TR')
 export const percentFirst = () => locale.value === 'tr'
 
+export const localeFor = (language: string): Locale => (/^tr\b/i.test(language) ? 'tr' : 'en')
+
 export function useLocale() {
   function setLocale(l: Locale) {
     locale.value = l

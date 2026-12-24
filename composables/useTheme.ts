@@ -1,13 +1,17 @@
 export type Theme = 'light' | 'dark'
 export type ThemePref = Theme | 'auto'
-export type AccentId = 'coral' | 'indigo' | 'emerald' | 'sky' | 'ink'
+export type AccentId = 'coral' | 'indigo' | 'emerald' | 'sky' | 'ink' | 'rose' | 'plum' | 'forest' | 'amber'
 
-export const ACCENTS: { id: AccentId; hex: string }[] = [
+export const ACCENTS: { id: AccentId; hex: string; plus?: boolean }[] = [
   { id: 'coral', hex: '#ff5a36' },
   { id: 'indigo', hex: '#6c4cff' },
   { id: 'emerald', hex: '#14a37f' },
   { id: 'sky', hex: '#2f80ed' },
   { id: 'ink', hex: '#111114' },
+  { id: 'rose', hex: '#e5396f', plus: true },
+  { id: 'plum', hex: '#9b3fd4', plus: true },
+  { id: 'forest', hex: '#2e7d4f', plus: true },
+  { id: 'amber', hex: '#d9820b', plus: true },
 ]
 
 export const systemTheme = (): Theme =>

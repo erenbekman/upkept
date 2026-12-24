@@ -5,5 +5,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(UpkeptWidgetPlugin())
         bridge?.registerPluginInstance(UpkeptTabBarPlugin())
         bridge?.registerPluginInstance(UpkeptMotionPlugin())
+        bridge?.registerPluginInstance(UpkeptStorePlugin())
+        bridge?.registerPluginInstance(UpkeptHealthPlugin())
     }
 }

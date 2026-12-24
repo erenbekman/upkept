@@ -31,8 +31,8 @@ export function useTabBar() {
   const enabled = nativeTabBar()
 
   async function setup(onSelect: (id: TabId) => void) {
-    if (!enabled) return
-    await NativeTabBar.addListener('tabSelected', e => onSelect(e.id as TabId))
+    if (!enabled) return null
+    return NativeTabBar.addListener('tabSelected', e => onSelect(e.id as TabId))
   }
 
   async function label(selected: TabId | null) {

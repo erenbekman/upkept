@@ -7,7 +7,7 @@ const TABLES = ['app_meta', 'habits', 'reason_tags', 'entries'] as const
 // inject SQL; unknown keys are dropped. Values are always parameterized.
 const COLUMNS: Record<string, Set<string>> = {
   app_meta: new Set(['key', 'value']),
-  habits: new Set(['id', 'user_id', 'name', 'target_desc', 'color', 'icon', 'days', 'goal', 'unit', 'kind', 'group_name', 'sort_order', 'active', 'created_at']),
+  habits: new Set(['id', 'user_id', 'name', 'target_desc', 'color', 'icon', 'days', 'goal', 'unit', 'kind', 'group_name', 'health_metric', 'sort_order', 'active', 'created_at']),
   reason_tags: new Set(['id', 'user_id', 'name', 'sort_order']),
   entries: new Set(['id', 'user_id', 'habit_id', 'date', 'status', 'reason_tag_id', 'amount', 'note', 'created_at']),
 }
@@ -18,42 +18,43 @@ export interface Backup {
   tables: Record<string, Record<string, any>[]>
 }
 
+function compact(row: Record<string, any>) {
+  return Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && !(k === 'user_id' && v === 1)))
+}
+
 export function useBackup() {
   const db = useDb()
 
   async function exportAll(): Promise<Backup> {
     const tables: Record<string, Record<string, any>[]> = {}
     for (const t of TABLES) tables[t] = await db.query(`SELECT * FROM ${t}`)
+    tables.entries = tables.entries.map(compact)
     return { schema_version: DATA_VERSION, exported_at: new Date().toISOString(), tables }
   }
 
   // Overwrites everything. Preserves ids so FK links stay intact.
-  async function importAll(data: Backup) {
+  async function importAll(data: Backup, keepHealthLinks = false) {
     if (!data?.tables) throw new Error(t('settings.invalidBackup'))
     if ((Number(data.schema_version) || 1) > DATA_VERSION) throw new Error(t('settings.newerBackup'))
-    // Suppress the local-mutation stamp/event so a pull doesn't echo back as a push.
-    if (import.meta.client) (window as any).__upkeptImporting = true
-    try {
-      // delete children first
-      await db.run('DELETE FROM entries')
-      await db.run('DELETE FROM habits')
-      await db.run('DELETE FROM reason_tags')
-      await db.run('DELETE FROM app_meta')
-
-      for (const t of TABLES) {
-        for (const row of data.tables[t] ?? []) {
-          const cols = Object.keys(row).filter(c => COLUMNS[t].has(c))
-          if (!cols.length) continue
-          const placeholders = cols.map(() => '?').join(', ')
-          await db.run(
-            `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${placeholders})`,
-            cols.map(c => row[c]),
-          )
-        }
+    const linked = keepHealthLinks
+      ? await db.query<{ id: number; health_metric: string }>('SELECT id, health_metric FROM habits WHERE health_metric IS NOT NULL')
+      : []
+    const links = new Map(linked.map(h => [h.id, h.health_metric]))
+    const set = ['entries', 'habits', 'reason_tags', 'app_meta'].map(t => ({ statement: `DELETE FROM ${t}`, values: [] as any[] }))
+    for (const t of TABLES) {
+      for (const source of data.tables[t] ?? []) {
+        const row = t === 'habits' && !('health_metric' in source) && links.has(source.id)
+          ? { ...source, health_metric: links.get(source.id) }
+          : source
+        const cols = Object.keys(row).filter(c => COLUMNS[t].has(c))
+        if (!cols.length) continue
+        set.push({
+          statement: `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+          values: cols.map(c => row[c]),
+        })
       }
-    } finally {
-      if (import.meta.client) (window as any).__upkeptImporting = false
     }
+    await db.replaceAll(set)
   }
 
   return { exportAll, importAll }

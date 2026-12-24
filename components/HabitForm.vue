@@ -4,6 +4,9 @@ import type { HabitDraft } from '~/composables/useHabits'
 const props = defineProps<{ modelValue: HabitDraft; groups?: string[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: HabitDraft] }>()
 const reminder = useReminder()
+const plus = usePlus()
+const health = useHealth()
+const { show: toast } = useToast()
 
 const d = computed(() => props.modelValue)
 function set<K extends keyof HabitDraft>(key: K, value: HabitDraft[K]) {
@@ -36,9 +39,33 @@ const units = computed(() => tList<string>('habit.units'))
 const groupChoices = computed(() => [...new Set([...tList<string>('habit.groups'), ...(props.groups ?? [])])])
 const quit = computed(() => d.value.kind === 'quit')
 
+onMounted(health.check)
+
+async function pickHealth(metric: typeof HEALTH_METRICS[number] | null) {
+  haptic()
+  if (!metric || d.value.healthMetric === metric.id) return set('healthMetric', null)
+  if (!plus.isPlus.value) return navigateTo('/app/plus')
+  try {
+    await health.requestAccess()
+  } catch {
+    return toast(t('plus.failed'), true)
+  }
+  emit('update:modelValue', {
+    ...props.modelValue,
+    healthMetric: metric.id,
+    goalOn: true,
+    goal: metric.goal,
+    unit: t(`health.units.${metric.id}`),
+  })
+}
+
+function toggleGoal() {
+  emit('update:modelValue', { ...props.modelValue, goalOn: !d.value.goalOn, healthMetric: d.value.goalOn ? null : d.value.healthMetric })
+}
+
 function step(dir: 1 | -1) {
   const g = d.value.goal
-  const s = g >= 10 ? 5 : 1
+  const s = g >= 1000 ? 500 : g >= 10 ? 5 : 1
   set('goal', Math.max(1, g + dir * s))
 }
 </script>
@@ -94,7 +121,7 @@ function step(dir: 1 | -1) {
         <span :style="{ opacity: quit ? 0.4 : 1 }">{{ t('habit.amountTrack') }}</span>
         <button
           type="button" role="switch" class="k-switch" :class="{ on: d.goalOn && !quit }" :aria-checked="d.goalOn && !quit"
-          :aria-label="t('habit.amountTrack')" :disabled="quit" @click="set('goalOn', !d.goalOn)"
+          :aria-label="t('habit.amountTrack')" :disabled="quit" @click="toggleGoal"
         ><span /></button>
       </div>
       <div v-if="d.goalOn && !quit" class="k-sub-row" style="padding:12px 16px 14px; display:flex; flex-direction:column; gap:12px; position:relative;">
@@ -106,7 +133,7 @@ function step(dir: 1 | -1) {
           </span>
           <button class="k-round" :aria-label="t('habit.more')" @click="step(1)">+</button>
         </div>
-        <div class="k-chips" role="radiogroup" :aria-label="t('habits.unit')">
+        <div v-if="!d.healthMetric" class="k-chips" role="radiogroup" :aria-label="t('habits.unit')">
           <button
             v-for="u in units" :key="u" role="radio" class="k-chip" :class="{ on: d.unit === u }" :aria-checked="d.unit === u"
             style="height:32px; font-size:14px;" @click="set('unit', u)"
@@ -115,6 +142,18 @@ function step(dir: 1 | -1) {
       </div>
     </div>
     <p class="k-foot">{{ quit ? t('habit.goalQuitFoot') : d.goalOn ? t('habit.goalOnFoot') : t('habit.goalOffFoot') }}</p>
+  </section>
+
+  <section v-if="health.available.value && !quit">
+    <h2 class="k-eyebrow" style="display:flex; align-items:center; gap:6px;">{{ t('health.title') }}<span v-if="!plus.isPlus.value" class="k-plus-badge">{{ t('plus.locked') }}</span></h2>
+    <div class="k-chips" role="radiogroup" :aria-label="t('health.title')">
+      <button class="k-chip card" role="radio" :class="{ on: !d.healthMetric }" :aria-checked="!d.healthMetric" @click="pickHealth(null)">{{ t('health.none') }}</button>
+      <button
+        v-for="m in HEALTH_METRICS" :key="m.id" class="k-chip card" role="radio" :class="{ on: d.healthMetric === m.id }" :aria-checked="d.healthMetric === m.id"
+        @click="pickHealth(m)"
+      >{{ t(`health.metrics.${m.id}`) }}</button>
+    </div>
+    <p class="k-foot">{{ t('health.foot') }}</p>
   </section>
 
   <section>

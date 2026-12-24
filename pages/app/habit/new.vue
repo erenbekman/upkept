@@ -3,17 +3,22 @@ import type { Habit, HabitDraft } from '~/composables/useHabits'
 
 const repo = useHabits()
 const reminder = useReminder()
+const health = useHealth()
 const { show: toast } = useToast()
 const router = useRouter()
 
 const existing = ref<Habit[]>([])
-const draft = ref<HabitDraft>(habitDraft(null, HABIT_COLORS[7].hex))
+const draft = useState<HabitDraft>('new_habit_draft', () => habitDraft(null, HABIT_COLORS[7].hex))
+const drafting = useState('new_habit_drafting', () => false)
+if (!drafting.value) draft.value = habitDraft(null, HABIT_COLORS[7].hex)
 const busy = ref(false)
 
 onMounted(async () => {
   existing.value = await repo.listActive()
-  draft.value = habitDraft(null, nextHabitColor(existing.value.map(h => h.color)))
+  if (!drafting.value) draft.value = { ...draft.value, color: nextHabitColor(existing.value.map(h => h.color)) }
+  drafting.value = true
 })
+onBeforeRouteLeave((to) => { drafting.value = to.path === '/app/plus' })
 
 const groups = computed(() => existing.value.map(h => h.group_name).filter(Boolean) as string[])
 const suggestions = computed(() => tList<{ name: string; kind?: 'build' | 'quit'; goal?: number; unit?: string }>('habit.suggestions'))
@@ -37,7 +42,7 @@ function countBits(n: number) {
 }
 
 function useSuggestion(s: { name: string; kind?: 'build' | 'quit'; goal?: number; unit?: string }) {
-  draft.value = { ...draft.value, name: s.name, kind: s.kind ?? 'build', goalOn: !!s.goal, goal: s.goal ?? draft.value.goal, unit: s.unit ?? draft.value.unit }
+  draft.value = { ...draft.value, name: s.name, kind: s.kind ?? 'build', goalOn: !!s.goal, goal: s.goal ?? draft.value.goal, unit: s.unit ?? draft.value.unit, healthMetric: null }
   haptic()
 }
 
@@ -49,12 +54,27 @@ function close() {
 async function add() {
   if (!canAdd.value) return
   busy.value = true
-  const id = await repo.create(draftFields(draft.value))
-  const permitted = !reminder.supported || !draft.value.remind || await reminder.setHabitTime(id, draft.value.remind)
-  busy.value = false
-  haptic('success')
-  toast(permitted ? t('habit.added', { name: draft.value.name.trim() }) : t('reminder.denied'), !permitted)
-  close()
+  try {
+    const id = await repo.create(draftFields(draft.value))
+    const problem = await remindProblem(id)
+    await health.apply().catch(() => false)
+    haptic('success')
+    toast(problem ?? t('habit.added', { name: draft.value.name.trim() }), !!problem)
+    close()
+  } catch {
+    toast(t('plus.failed'), true)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function remindProblem(id: number) {
+  if (!reminder.supported || !draft.value.remind) return null
+  try {
+    return await reminder.setHabitTime(id, draft.value.remind) ? null : t('reminder.denied')
+  } catch (err: any) {
+    return t('reminder.failed', { msg: err?.message ?? '' })
+  }
 }
 </script>
 

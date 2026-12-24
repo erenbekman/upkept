@@ -12,7 +12,9 @@ useHead({
 let debounce: ReturnType<typeof setTimeout>
 const widget = useWidget()
 const reminder = useReminder()
-const refreshNative = () => Promise.all([widget.refresh(), reminder.reschedule()])
+const plus = usePlus()
+const health = useHealth()
+const refreshNative = () => Promise.allSettled([widget.refresh(), reminder.reschedule()])
 const { locale } = useLocale()
 let nativeDebounce: ReturnType<typeof setTimeout>
 const refreshSoon = () => { clearTimeout(nativeDebounce); nativeDebounce = setTimeout(refreshNative, 300) }
@@ -20,13 +22,39 @@ const onMutated = () => {
   clearTimeout(debounce); debounce = setTimeout(() => sync(), 1500)
   refreshSoon()
 }
-async function catchUp() {
-  await sync()
-  if (await widget.applyPending()) dataVersion.value++
+async function attempt<T>(step: () => Promise<T>): Promise<T | null> {
+  try {
+    return await step()
+  } catch (err) {
+    console.warn('catch-up:', err)
+    return null
+  }
 }
+async function catchUp() {
+  await attempt(plus.refresh)
+  await attempt(sync)
+  if (await attempt(widget.applyPending)) dataVersion.value++
+  if (await attempt(health.apply)) dataVersion.value++
+}
+async function boot() {
+  if (await attempt(plus.setup)) enforcePlus()
+  await catchUp()
+  await refreshNative()
+}
+
+const dayKey = ref(todayStr())
+let dayTimer: ReturnType<typeof setInterval>
+function rollDay() {
+  const now = todayStr()
+  if (now === dayKey.value) return
+  dayKey.value = now
+  refreshSoon()
+}
+
 const onVisible = () => {
-  if (!document.hidden) catchUp()
-  else refreshNative()
+  if (document.hidden) return refreshNative()
+  rollDay()
+  catchUp()
 }
 
 const PULL_MAX = 90
@@ -72,7 +100,7 @@ async function onTouchEnd() {
 
 const route = useRoute()
 const tabBar = useTabBar()
-const { accentHex, mono, pref } = useTheme()
+const { accent, applyAccent, accentHex, mono, pref } = useTheme()
 const chromeHidden = useState('chrome_hidden', () => false)
 const activeTab = computed(() => (chromeHidden.value ? null : tabForPath(route.path)))
 const webFooter = computed(() => !tabBar.enabled && !!activeTab.value)
@@ -83,9 +111,18 @@ watch(dataVersion, refreshSoon)
 watch(accentHex, (c) => { tabBar.tint(c); refreshSoon() })
 watch(mono, refreshSoon)
 watch(pref, p => tabBar.style(p))
+watch(plus.isPlus, enforcePlus)
 
+function enforcePlus() {
+  if (plus.isPlus.value) return
+  if (ACCENTS.find(a => a.id === accent.value)?.plus) applyAccent('coral')
+  if (plus.icon.value) plus.setIcon(null).catch(() => {})
+}
+
+let tabListener: Awaited<ReturnType<typeof tabBar.setup>> = null
 onMounted(async () => {
-  catchUp().then(refreshNative)
+  boot()
+  dayTimer = setInterval(rollDay, 30000)
   window.addEventListener('upkept:mutated', onMutated)
   window.addEventListener('focus', sync)
   document.addEventListener('visibilitychange', onVisible)
@@ -93,7 +130,7 @@ onMounted(async () => {
   window.addEventListener('touchmove', onTouchMove, { passive: false })
   window.addEventListener('touchend', onTouchEnd)
   window.addEventListener('touchcancel', onTouchEnd)
-  await tabBar.setup((id) => {
+  tabListener = await tabBar.setup((id) => {
     const tab = TABS.find(x => x.id === id)
     if (!tab) return
     haptic()
@@ -106,6 +143,8 @@ onMounted(async () => {
   await tabBar.sync(activeTab.value)
 })
 onUnmounted(() => {
+  tabListener?.remove()
+  clearInterval(dayTimer)
   window.removeEventListener('upkept:mutated', onMutated)
   window.removeEventListener('focus', sync)
   document.removeEventListener('visibilitychange', onVisible)
@@ -135,7 +174,7 @@ const ICONS: Record<TabId, string> = {
       <span>{{ refreshing ? t('common.syncing') : (pull >= PULL_TRIGGER ? t('ptr.release') : t('ptr.pull')) }}</span>
     </div>
 
-    <main>
+    <main :key="dayKey">
       <slot />
     </main>
 

@@ -5,6 +5,7 @@ import type { Entry, ReasonTag } from '~/composables/useEntries'
 const habitsRepo = useHabits()
 const entriesRepo = useEntries()
 const db = useDb()
+const plus = usePlus()
 const { mono, accentHex } = useTheme()
 const { locale } = useLocale()
 
@@ -355,6 +356,7 @@ const journey = computed(() => (startDate.value ? challengeDay(startDate.value, 
           </div>
           <span v-if="week.hardest" style="font-size:12.5px; font-weight:500; color:var(--k-faint);">{{ t('progress.hardest', { day: week.hardest.toLocaleLowerCase(dateLocale()) }) }}</span>
         </div>
+        <SummaryCard v-if="plus.supported" :habits="habits" :entries="history" :year="year" :month="month" :today="today" :challenge-start="startDate" />
       </div>
     </template>
   </div>

@@ -1,0 +1,2 @@
+"NSHealthShareUsageDescription" = "Upkept reads your Health data only to complete the habits you link.";
+"NSHealthUpdateUsageDescription" = "Upkept does not write to Health. It only reads data to complete the habits you link.";

@@ -1,4 +1,4 @@
-# Upkept — Handoff (24 Aralık 2026)
+# Upkept — Handoff (25 Aralık 2026)
 
 Yeni bir oturumda bu dosyayı okuyup buradan devam et.
 
@@ -16,7 +16,7 @@ Yeni bir oturumda bu dosyayı okuyup buradan devam et.
 - `~/Desktop/upkept` içinde özel anahtarlar var, okuma.
 
 ## Bu sürümde ne var: 2.0.2 (build 19), Upkept Plus
-`feat/upkept-plus` branch'ine commit edildi. `main`'e merge edilmesi gerekiyor.
+`main`'e merge edildi (28a7cc0), site yayında ve kontrol edildi. Uygulama incelemede.
 
 **Plus'ın açtığı özellikler (yalnızca iOS)**
 - Apple Sağlık ile otomatik tamamlama: adım, egzersiz, aktif enerji, su, uyku ve farkındalık. Sağlık yalnızca okunuyor, sadece uygulama açılınca uygulanıyor.
@@ -43,7 +43,7 @@ Yeni bir oturumda bu dosyayı okuyup buradan devam et.
 **Doğrulananlar**
 - `npm test`: 79 geçti, 0 kaldı (UTC, New York ve İstanbul saat dilimlerinde).
 - `npm run generate` başarılı.
-- Güncel arşiv: `~/Library/Developer/Xcode/Archives/2026-12-24/Upkept 2.0.2 (19).xcarchive`. 2.0.1 (17) TestFlight'ta çalıştı (fiyatlar ve satın alma dahil) ama sürüm sayfasında seçilemedi. 2.0.1 (18) reddedildi: Apple 2.0.1'i onaylanmış sayıyor. Kod üçünde de aynı. Sonraki arşiv numarası 20.
+- Güncel arşiv: `~/Library/Developer/Xcode/Archives/2026-12-25/Upkept 2.1 (20).xcarchive` (App Store Connect'e yüklendi). İncelemedeki: `~/Library/Developer/Xcode/Archives/2026-12-24/Upkept 2.0.2 (19).xcarchive`. 2.0.1 (17) TestFlight'ta çalıştı (fiyatlar ve satın alma dahil) ama sürüm sayfasında seçilemedi. 2.0.1 (18) reddedildi: Apple 2.0.1'i onaylanmış sayıyor. Kod üçünde de aynı. Sonraki arşiv numarası 21.
 - Eski arşiv: `~/Library/Developer/Xcode/Archives/2026-12-14/Upkept 2.0 (15).xcarchive`. Health anahtarlarıyla birlikte App Store Connect'e yüklendi. 12 Aralık tarihli arşivde `NSHealthUpdateUsageDescription` eksik, kullanma.
 - Simülatörde Xcode Run: Plus ekranı "Yıllık $19.99 / yıl" gösterdi.
 
@@ -87,7 +87,7 @@ cd ios/App && xcodebuild archive -workspace App.xcworkspace -scheme App -configu
    - EN: `Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`
    - Kural 3.1.2 bunu zorunlu tutuyor.
 3. App Privacy: Health ham verisi cihazdan çıkmıyor, Health & Fitness türünü eklemeye gerek yok. Mevcut cevapların senkron verisini kapsadığını kontrol et.
-4. `feat/upkept-plus` push edilip `main`'e merge edilmeli. Health bölümlü gizlilik sayfası (`/gizlilik`, `/privacy`) ancak o zaman yayına girer.
+4. 2.1 (20) yüklendi. TestFlight'ta dene, 2.1 sayfasında build 20'yi seç ve incelemeye gönder.
 5. TestFlight'ta geri yükleme ve iptali, gerçek iPhone'da Sağlık bağlantısını dene.
 6. Onaydan sonra: landing sayfasına Plus bölümü, App Store açıklamasına Plus satırı (istenmedi, önerildi).
 
@@ -124,3 +124,24 @@ Upkept Plus is in Settings > Upkept Plus. It unlocks Apple Health auto-complete 
 - Xcode'a computer-use ile yalnızca tıklama izni var. Hedef menüsü için tam ekran kontrolü gerekti.
 - `npx nuxi typecheck` çalışmıyor (vue-tsc kurulu değil).
 - Gözlem: yeni kurulumda gün sayacı "Gün 146, 23 Temmuz'dan beri" gösterdi. Başlangıç tarihi varsayılanı incelenmedi.
+
+## 2.1 çalışması (25 Aralık)
+Sürüm 2.1, build 20: 2.1 ve 2.2 işi tek sürümde çıkıyor. 2.0.2 incelemesi bitmeden gönderme.
+- Süreklilik artık yalnızca yapılan ve kısmen yapılan günleri sayıyor. İşaretlenmemiş bugün hiçbir orana girmiyor. Kullanıcıların geçmiş yüzdeleri düşebilir.
+- En zor gün en az 2 örnek, 3 farklı gün ve belirgin fark ister (`hardestWeekday`). "Planını hafiflet" o günü seçilen alışkanlıkların planından çıkarır (`withoutWeekday`).
+- Bugün: `+` tek dokunuşla işaretler, sayılan alışkanlıkta bir adım ekler. Sabah rakamda son 30 günün soluk izi görünür. Açık satırda alışkanlığın adı kalır.
+- Alışkanlık sayfasının büyük rakamı toplam yapılan gün; seri ikincil.
+- Pencere açıkken yerel sekme çubuğu gizlenir (`chrome_hidden`).
+
+## 2.2 çalışması: Dönüş (25 Aralık)
+Prototip: https://claude.ai/artifact/CsZ9gmphcQVhPwVcujyrQA (özel). 2.1 ile aynı çalışma kopyasında.
+- Mantık `composables/useReturns.ts`: planlı bir günde hiçbir alışkanlık yapılmadıysa ara, sonraki ilk yapılan gün dönüş sayılır. Dinlenme ve plansız gün ara sayılmaz.
+- Dönüşler `app_meta` içindeki `returns` anahtarında saklanır; plan değişikliği eski izleri silmez. Açılıştaki yazma `useDb.cacheMeta` ile yapılır: `run` kullanma, senkron zaman damgasını ilerletip buluttaki yeni veriyi ezdirir.
+- Çizim `composables/useSeams.ts` + `FillNumber.vue` (`seams`, `crack`, `sealing`).
+- Yeni kolon `habits.small_step` (`db/schema.ts` ALTERS, yalnızca ekleme). Yedek ve senkron listesine eklendi; eski sürümden gelen veri bu alanı silmez.
+- Ekranlar: Bugün'de dönüş paneli, `/app/returns` geçmişi, alışkanlık formunda "Küçük adım".
+- Bildirim düğmeleri: `useReminder.applyAction`, dinleyici `layouts/default.vue` içinde.
+
+## Sadeleştirme (25 Aralık, 2.1 (20) içinde)
+- Ayarlar kısa bir listeye indi. Alt sayfalar: `/app/settings/appearance`, `/reasons`, `/data` (senkron ve yedek). Ortak kabuk `components/SubPage.vue`.
+- Alışkanlık formu satır satır açılıyor (`components/FormRow.vue`). Renk, küçük adım, günün zamanı ve Apple Sağlık "Diğer seçenekler" altında. Form hem yeni alışkanlıkta hem düzenlemede kullanılıyor.

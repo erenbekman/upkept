@@ -7,7 +7,7 @@ const TABLES = ['app_meta', 'habits', 'reason_tags', 'entries'] as const
 // inject SQL; unknown keys are dropped. Values are always parameterized.
 const COLUMNS: Record<string, Set<string>> = {
   app_meta: new Set(['key', 'value']),
-  habits: new Set(['id', 'user_id', 'name', 'target_desc', 'color', 'icon', 'days', 'goal', 'unit', 'kind', 'group_name', 'health_metric', 'sort_order', 'active', 'created_at']),
+  habits: new Set(['id', 'user_id', 'name', 'target_desc', 'color', 'icon', 'days', 'goal', 'unit', 'kind', 'group_name', 'health_metric', 'small_step', 'sort_order', 'active', 'created_at']),
   reason_tags: new Set(['id', 'user_id', 'name', 'sort_order']),
   entries: new Set(['id', 'user_id', 'habit_id', 'date', 'status', 'reason_tag_id', 'amount', 'note', 'created_at']),
 }
@@ -33,19 +33,17 @@ export function useBackup() {
   }
 
   // Overwrites everything. Preserves ids so FK links stay intact.
-  async function importAll(data: Backup, keepHealthLinks = false) {
+  async function importAll(data: Backup, keepLocal = false) {
     if (!data?.tables) throw new Error(t('settings.invalidBackup'))
     if ((Number(data.schema_version) || 1) > DATA_VERSION) throw new Error(t('settings.newerBackup'))
-    const linked = keepHealthLinks
-      ? await db.query<{ id: number; health_metric: string }>('SELECT id, health_metric FROM habits WHERE health_metric IS NOT NULL')
+    const local = keepLocal
+      ? await db.query<{ id: number; health_metric: string | null; small_step: string | null }>('SELECT id, health_metric, small_step FROM habits')
       : []
-    const links = new Map(linked.map(h => [h.id, h.health_metric]))
+    const kept = new Map(local.map(({ id, ...fields }) => [id, fields]))
     const set = ['entries', 'habits', 'reason_tags', 'app_meta'].map(t => ({ statement: `DELETE FROM ${t}`, values: [] as any[] }))
     for (const t of TABLES) {
       for (const source of data.tables[t] ?? []) {
-        const row = t === 'habits' && !('health_metric' in source) && links.has(source.id)
-          ? { ...source, health_metric: links.get(source.id) }
-          : source
+        const row = t === 'habits' ? { ...kept.get(source.id), ...source } : source
         const cols = Object.keys(row).filter(c => COLUMNS[t].has(c))
         if (!cols.length) continue
         set.push({

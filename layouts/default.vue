@@ -42,6 +42,17 @@ async function boot() {
   await refreshNative()
 }
 
+const cameBack = useState('came_back', () => false)
+let booted: Promise<unknown> = Promise.resolve()
+let actionListener: Awaited<ReturnType<typeof reminder.onAction>> = null
+async function onReminderAction(action: Parameters<typeof reminder.applyAction>[0]) {
+  await Promise.race([booted, new Promise(resolve => setTimeout(resolve, 4000))])
+  if (!await attempt(() => reminder.applyAction(action))) return
+  cameBack.value = true
+  await navigateTo('/app')
+  dataVersion.value++
+}
+
 const dayKey = ref(todayStr())
 let dayTimer: ReturnType<typeof setInterval>
 function rollDay() {
@@ -121,7 +132,7 @@ function enforcePlus() {
 
 let tabListener: Awaited<ReturnType<typeof tabBar.setup>> = null
 onMounted(async () => {
-  boot()
+  booted = boot()
   dayTimer = setInterval(rollDay, 30000)
   window.addEventListener('upkept:mutated', onMutated)
   window.addEventListener('focus', sync)
@@ -130,6 +141,7 @@ onMounted(async () => {
   window.addEventListener('touchmove', onTouchMove, { passive: false })
   window.addEventListener('touchend', onTouchEnd)
   window.addEventListener('touchcancel', onTouchEnd)
+  actionListener = await reminder.onAction(onReminderAction)
   tabListener = await tabBar.setup((id) => {
     const tab = TABS.find(x => x.id === id)
     if (!tab) return
@@ -144,6 +156,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   tabListener?.remove()
+  actionListener?.remove()
   clearInterval(dayTimer)
   window.removeEventListener('upkept:mutated', onMutated)
   window.removeEventListener('focus', sync)

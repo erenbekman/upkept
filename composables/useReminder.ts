@@ -1,9 +1,12 @@
+import type { Habit } from './useHabits'
 import { Capacitor } from '@capacitor/core'
-import { LocalNotifications } from '@capacitor/local-notifications'
+import { LocalNotifications, type ActionPerformed } from '@capacitor/local-notifications'
 
 const KEY = 'reminder_time'
 const HABIT_KEY = 'habit_reminders'
 const MAX_PENDING = 60
+const REMIND_TYPE = 'remind'
+const CLEAR_TYPE = 'clear'
 export const DEFAULT_REMINDER = '21:00'
 
 type HabitTimes = Record<string, string>
@@ -33,6 +36,7 @@ export function useReminder() {
     import.meta.client ? readHabitTimes() : {})
   const habits = useHabits()
   const entries = useEntries()
+  const returns = useReturns()
 
   async function permitted() {
     let perm = await LocalNotifications.checkPermissions()
@@ -61,6 +65,14 @@ export function useReminder() {
     const pending = await LocalNotifications.getPending()
     if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) })
 
+    await LocalNotifications.registerActionTypes({
+      types: [
+        { id: REMIND_TYPE, actions: [{ id: 'small', title: t('returns.small'), foreground: true }, { id: 'done', title: t('returns.full'), foreground: true }] },
+        { id: CLEAR_TYPE, actions: [{ id: 'done', title: t('status.clear'), foreground: true }] },
+      ],
+    })
+    const typeOf = (h: Habit) => (h.kind === 'quit' ? CLEAR_TYPE : REMIND_TYPE)
+    const { gap } = await returns.read()
     const list = await habits.listActive()
     const today = todayStr()
     const status = Object.fromEntries((await entries.getForDate(today)).map(e => [e.habit_id, e.status]))
@@ -79,7 +91,17 @@ export function useReminder() {
       const anyPlanned = list.some(h => scheduledOn(h.days, date))
       if (time.value && anyPlanned && !(d === 0 && dayDone)) {
         const when = at(day, time.value)
-        if (when.getTime() > now) notifications.push({ id: 1 + d, title: t('reminder.title'), body: t('reminder.body'), schedule: { at: when, allowWhileIdle: true } })
+        const focus = list.find(h => h.kind !== 'quit' && scheduledOn(h.days, date) && !(d === 0 && status[h.id]))
+        const nudge = !focus ? null : d === 0 && gap ? 'returns.push' : d > 1 ? 'returns.pushLater' : null
+        if (when.getTime() > now) {
+          notifications.push({
+            id: 1 + d,
+            title: t('reminder.title'),
+            body: nudge ? t(nudge, { name: focus!.name, small: smallLabel(focus!) }) : t('reminder.body'),
+            ...(nudge ? { actionTypeId: REMIND_TYPE, extra: { habitId: focus!.id, date } } : {}),
+            schedule: { at: when, allowWhileIdle: true },
+          })
+        }
       }
       for (const h of timed) {
         if (!scheduledOn(h.days, date)) continue
@@ -90,11 +112,29 @@ export function useReminder() {
           id: 1000 + h.id * 10 + d,
           title: [h.icon, h.name].filter(Boolean).join(' '),
           body: t('reminder.habitBody'),
+          actionTypeId: typeOf(h),
+          extra: { habitId: h.id, date },
           schedule: { at: when, allowWhileIdle: true },
         })
       }
     }
     if (notifications.length) await LocalNotifications.schedule({ notifications })
+  }
+
+  async function applyAction({ actionId, notification }: ActionPerformed): Promise<boolean> {
+    const { habitId, date } = notification.extra ?? {}
+    if ((actionId !== 'small' && actionId !== 'done') || !habitId || !date) return false
+    const habit = (await habits.listActive()).find(h => h.id === habitId)
+    if (!habit) return false
+    const current = (await entries.getForDate(date)).find(e => e.habit_id === habitId)?.status
+    if (current === 'done' || (current === 'partial' && actionId === 'small')) return false
+    const full = { status: 'done' as const, amount: habit.kind === 'quit' ? null : habit.goal }
+    await entries.upsert({ habit_id: habitId, date, ...(actionId === 'small' ? smallEntry(habit) : full) })
+    return true
+  }
+
+  function onAction(handle: (action: ActionPerformed) => void) {
+    return supported ? LocalNotifications.addListener('localNotificationActionPerformed', handle) : null
   }
 
   async function enable(hhmm: string): Promise<boolean> {
@@ -133,5 +173,5 @@ export function useReminder() {
     return true
   }
 
-  return { supported, time, habitTimes, enable, disable, setHabitTime, reschedule }
+  return { supported, time, habitTimes, enable, disable, setHabitTime, reschedule, applyAction, onAction }
 }

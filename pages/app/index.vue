@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { Habit } from '~/composables/useHabits'
 import type { Entry, EntryStatus, ReasonTag } from '~/composables/useEntries'
+import type { ReturnState } from '~/composables/useReturns'
+
+const HINT_KEY = 'row_hint_seen'
 
 const habitsRepo = useHabits()
 const entriesRepo = useEntries()
 const db = useDb()
 const syncApi = useSync()
+const returnsRepo = useReturns()
 const { mono, accentHex } = useTheme()
 
 const today = todayStr()
@@ -17,7 +21,28 @@ const history = ref<Entry[]>([])
 const reasons = ref<ReasonTag[]>([])
 const startDate = ref<string | null>(null)
 const counterOn = ref(true)
+const keptTotal = ref(0)
+const hintSeen = ref(localStorage.getItem(HINT_KEY) === '1')
+const returns = ref<ReturnState>({ list: [], gap: 0, missed: null })
+const sealing = ref(false)
+const cameBack = useState('came_back', () => false)
+const dismissedOn = useState<string | null>('return_dismissed', () => null)
 const loaded = ref(false)
+let sealTimer: ReturnType<typeof setTimeout> | undefined
+
+async function readReturns() {
+  const before = returns.value
+  const next = await returnsRepo.read()
+  const returned = next.list.at(-1)?.date === today && (before.gap > 0 || cameBack.value)
+  returns.value = next
+  cameBack.value = false
+  if (!returned) return
+  haptic('success')
+  sealing.value = true
+  clearTimeout(sealTimer)
+  sealTimer = setTimeout(() => { sealing.value = false }, 1900)
+}
+onUnmounted(() => clearTimeout(sealTimer))
 
 async function load() {
   const target = day.value
@@ -27,8 +52,10 @@ async function load() {
   byHabit.value = Object.fromEntries(list.map(e => [e.habit_id, e]))
   history.value = await entriesRepo.getRange(shiftDate(today, -29), today)
   reasons.value = await entriesRepo.listReasons()
+  keptTotal.value = await entriesRepo.countKept()
   startDate.value = await db.getMeta('challenge_start_date')
   counterOn.value = (await db.getMeta('day_counter')) !== '0'
+  await readReturns()
   loaded.value = true
 }
 onMounted(load)
@@ -56,7 +83,8 @@ function onStepClick(n: number) {
 
 const chromeHidden = useState('chrome_hidden', () => false)
 const welcoming = computed(() => loaded.value && !habits.value.length)
-watch(welcoming, (v) => { chromeHidden.value = v }, { immediate: true })
+const reasonFor = ref<Habit | null>(null)
+watch(() => welcoming.value || !!reasonFor.value, (v) => { chromeHidden.value = v }, { immediate: true })
 onUnmounted(() => { chromeHidden.value = false })
 
 const dayNo = computed(() => (counterOn.value && startDate.value ? challengeDay(startDate.value, day.value) : null))
@@ -111,14 +139,98 @@ const dayComplete = computed(() => planned.value.length > 0
   && planned.value.every(h => statusOf(h) === 'done' || statusOf(h) === 'rest')
   && planned.value.some(h => statusOf(h) === 'done'))
 
+const recentDates = Array.from({ length: 30 }, (_, i) => shiftDate(today, i - 29))
+const recent = computed(() => fractionsByDate(habits.value, history.value, recentDates))
+const trace = computed(() => {
+  if (!isToday.value || returns.value.gap || planned.value.some(h => statusOf(h))) return 0
+  const past = recentDates.slice(0, -1).filter(d => d >= firstDay.value).map(d => recent.value[d]).filter((v): v is number => v != null)
+  return past.length < 3 ? 0 : past.reduce((a, b) => a + b, 0) / past.length
+})
+const subCaption = computed(() => {
+  if (!keptTotal.value) return ''
+  return [t('today.keptTotal', { n: keptTotal.value }), trace.value > 0 ? t('today.traceNote') : ''].filter(Boolean).join(' · ')
+})
 const tubes = computed(() => {
-  const dates = Array.from({ length: 30 }, (_, i) => shiftDate(today, i - 29))
-  const f = fractionsByDate(habits.value, history.value, dates)
-  return dates.map(d => d === day.value ? fraction.value : f[d] ?? 0).map(v => ({ h: `${Math.round(v * 34)}px`, op: v >= 1 ? 1 : 0.5 }))
+  const f = recent.value
+  return recentDates.map(d => d === day.value ? fraction.value : f[d] ?? 0).map(v => ({ h: `${Math.round(v * 34)}px`, op: v >= 1 ? 1 : 0.5 }))
 })
 const firstTube = computed(() => fmtShort(shiftDate(today, -29)))
 
-const numberLabel = computed(() => `${caption.value}, ${t('today.filled', { n: pct.value })}`)
+const seams = computed(() => returns.value.list.filter(r => r.date <= day.value).map(r => ({ seed: r.date, gap: r.gap })))
+const lastReturn = computed(() => returns.value.list.at(-1) ?? null)
+const todayReturn = computed(() => (isToday.value && lastReturn.value?.date === today ? lastReturn.value : null))
+const crack = computed(() => {
+  if (!isToday.value) return null
+  if (returns.value.gap) return { seed: today, gap: returns.value.gap }
+  return sealing.value && todayReturn.value ? { seed: today, gap: todayReturn.value.gap } : null
+})
+const smallOptions = computed(() => {
+  const open = planned.value.filter(h => !statusOf(h))
+  const build = open.filter(h => h.kind !== 'quit')
+  return build.length ? build : open
+})
+const returning = computed(() => isToday.value && returns.value.gap > 0 && dismissedOn.value !== today
+  && smallOptions.value.length > 0 && !planned.value.some(h => statusOf(h) === 'rest'))
+const smallPick = ref<number | null>(null)
+const smallHabit = computed(() => smallOptions.value.find(h => h.id === smallPick.value) ?? smallOptions.value[0] ?? null)
+const returnTitle = computed(() => {
+  const { gap, missed } = returns.value
+  if (gap >= 14) return t('returns.titleLong')
+  if (gap > 1) return t('returns.titleDays', { n: gap })
+  return missed === shiftDate(today, -1) ? t('returns.titleYesterday') : t('returns.titleOne')
+})
+const filling = ref(false)
+let fillTimer: ReturnType<typeof setTimeout> | undefined
+
+async function comeBack() {
+  const h = smallHabit.value
+  if (!h) return
+  const { status, amount } = smallEntry(h)
+  await write(h, status, { amount })
+}
+function startFill(e: PointerEvent) {
+  if (e.button > 0) return
+  filling.value = true
+  clearTimeout(fillTimer)
+  fillTimer = setTimeout(() => {
+    filling.value = false
+    comeBack()
+  }, 800)
+}
+function stopFill() {
+  clearTimeout(fillTimer)
+  filling.value = false
+}
+onUnmounted(stopFill)
+
+function fixMissed() {
+  if (returns.value.missed) day.value = returns.value.missed
+}
+
+const missedHabits = computed(() => {
+  const date = todayReturn.value?.missed
+  if (!date) return []
+  return habits.value.flatMap((h) => {
+    const entry = history.value.find(e => e.habit_id === h.id && e.date === date)
+    return h.kind !== 'quit' && plannedOn(h, date, entry) && (!entry || entry.status === 'missed') ? [{ h, entry }] : []
+  })
+})
+const missedReason = computed(() => missedHabits.value.find(m => m.entry?.reason_tag_id != null)?.entry?.reason_tag_id ?? null)
+
+async function setMissedReason(id: number) {
+  const date = todayReturn.value?.missed
+  if (!date) return
+  haptic()
+  const reason = missedReason.value === id ? null : id
+  for (const { h, entry } of missedHabits.value) await entriesRepo.upsert({ habit_id: h.id, date, status: 'missed', reason_tag_id: reason, note: entry?.note ?? null })
+  history.value = await entriesRepo.getRange(shiftDate(today, -29), today)
+}
+
+const numberLabel = computed(() => [
+  caption.value,
+  t('today.filled', { n: pct.value }),
+  seams.value.length ? t('returns.count', { n: seams.value.length }) : '',
+].filter(Boolean).join(', '))
 
 function words(h: Habit, s: EntryStatus | null) {
   return statusMeta(s, h.kind)
@@ -133,15 +245,37 @@ function rowLabel(h: Habit) {
     if (r) return `${words(h, s).label} · ${r.name}`
   }
   if (e?.note && s === 'missed') return `${words(h, s).label} · ${e.note}`
-  if (counting(h) && (!s || s === 'partial')) return `${fmtProgress(e?.amount, h.goal!, h.unit)}${s ? '' : ` · ${t('today.holdHint')}`}`
-  if (!s) return t('today.holdHint')
+  if (counting(h) && (!s || s === 'partial')) return fmtProgress(e?.amount, h.goal!, h.unit)
+  if (!s) return t('status.empty')
   return words(h, s).label
+}
+
+function learnHint() {
+  if (hintSeen.value) return
+  hintSeen.value = true
+  localStorage.setItem(HINT_KEY, '1')
+}
+
+const stepping = (h: Habit) => counting(h) && (!statusOf(h) || statusOf(h) === 'partial')
+
+function quickLabel(h: Habit) {
+  if (stepping(h)) return `${h.name}: ${t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })}`
+  return `${h.name}: ${statusOf(h) ? t('today.options') : words(h, 'done').label}`
+}
+
+async function quick(h: Habit) {
+  if (stepping(h)) return setAmount(h, (byHabit.value[h.id]?.amount ?? 0) + goalStep(h.goal!))
+  if (statusOf(h)) {
+    openId.value = h.id
+    return
+  }
+  haptic('soft')
+  await complete(h)
 }
 
 function rowGlyph(h: Habit) {
   const s = statusOf(h)
-  if (counting(h) && (!s || s === 'partial')) return `${fmtAmount(byHabit.value[h.id]?.amount ?? 0)}/${fmtAmount(h.goal!)}`
-  return s ? words(h, s).glyph : '+'
+  return !s || stepping(h) ? '+' : words(h, s).glyph
 }
 
 function fillWidth(h: Habit) {
@@ -183,8 +317,12 @@ async function write(h: Habit, status: EntryStatus | null, extra: Partial<Entry>
   }
   pop(h.id)
   celebrate(was)
+  const wasKept = cur?.status === 'done' || cur?.status === 'partial'
+  const isKept = status === 'done' || status === 'partial'
+  keptTotal.value += Number(isKept) - Number(wasKept)
   if (!status) await entriesRepo.remove(h.id, day.value)
   else await entriesRepo.upsert({ habit_id: h.id, date: day.value, status, amount: extra.amount ?? null, reason_tag_id: extra.reason_tag_id ?? null, note: extra.note ?? null })
+  await readReturns()
 }
 
 async function complete(h: Habit) {
@@ -201,7 +339,6 @@ async function setAmount(h: Habit, n: number) {
   await write(h, s, s === 'partial' ? { amount, reason_tag_id: cur?.reason_tag_id ?? null, note: cur?.note ?? null } : s ? { amount } : {})
 }
 
-const reasonFor = ref<Habit | null>(null)
 const reasonPick = ref<number | null>(null)
 const reasonNote = ref('')
 
@@ -238,6 +375,7 @@ function onDown(h: Habit, e: PointerEvent) {
   holding.value = h.id
   holdTimer = setTimeout(() => {
     held = true
+    learnHint()
     holding.value = null
     haptic('soft')
     complete(h)
@@ -251,7 +389,10 @@ function onMove(e: PointerEvent) {
 
 function onUp(h: Habit) {
   clearTimeout(holdTimer)
-  if (!held && holding.value === h.id) openId.value = h.id
+  if (!held && holding.value === h.id) {
+    learnHint()
+    openId.value = h.id
+  }
   holding.value = null
   held = false
   downAt = null
@@ -315,12 +456,12 @@ async function toggleRestDay() {
       </span>
     </div>
 
-    <FillNumber :text="numberText" :layers="layers" :label="numberLabel" live :flash="flash" :slow-id="holding" :glow="accentHex">
+    <FillNumber :text="numberText" :layers="layers" :label="numberLabel" live :flash="flash" :slow-id="holding" :glow="accentHex" :trace="trace" :seams="seams" :crack="crack" :sealing="sealing">
       <div v-if="flash" class="k-number-flash">{{ t('today.complete') }}</div>
     </FillNumber>
 
     <div class="k-caption">
-      <b>{{ caption }}</b>
+      <span class="k-caption-text"><b>{{ caption }}</b><small v-if="subCaption">{{ subCaption }}</small></span>
       <div class="k-day-nav">
         <button :aria-label="t('today.prevDay')" :disabled="!canGoBack" @pointerup="onStepUp(-1)" @click="onStepClick(-1)">
           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 9H3M8 4 3 9l5 5" /></svg>
@@ -331,15 +472,47 @@ async function toggleRestDay() {
       </div>
     </div>
 
-    <div class="k-tubes" aria-hidden="true">
+    <div v-if="!returning" class="k-tubes" aria-hidden="true">
       <span v-for="(tb, i) in tubes" :key="i" class="k-tube"><i :style="{ height: tb.h, opacity: tb.op }" /></span>
     </div>
-    <div class="k-tube-legend" aria-hidden="true"><span>{{ firstTube }}</span><span>{{ t('common.today').toLocaleLowerCase(dateLocale()) }}</span></div>
+    <div v-if="!returning" class="k-tube-legend" aria-hidden="true"><span>{{ firstTube }}</span><span>{{ t('common.today').toLocaleLowerCase(dateLocale()) }}</span></div>
 
+    <div class="k-side">
+    <section v-if="returning && smallHabit" class="k-return" :aria-label="returnTitle">
+      <h2>{{ returnTitle }}</h2>
+      <p>{{ t('returns.kept', { n: keptTotal }) }}</p>
+      <div class="k-rows k-glass" role="radiogroup" :aria-label="t('returns.pick')">
+        <button
+          v-for="h in smallOptions" :key="h.id" role="radio" class="k-small" :class="{ on: h.id === smallHabit.id }"
+          :aria-checked="h.id === smallHabit.id" @click="smallPick = h.id; haptic()"
+        >
+          <span class="k-dot" :style="{ background: colorOf(h) }" />
+          <b>{{ h.name }}</b>
+          <em>{{ smallLabel(h) }}</em>
+        </button>
+      </div>
+      <button
+        class="k-hold" :class="{ on: filling }" data-no-ptr
+        @pointerdown="startFill" @pointerup="stopFill" @pointercancel="stopFill" @pointerleave="stopFill"
+        @contextmenu.prevent @click="$event.detail === 0 && comeBack()"
+      ><i aria-hidden="true" /><span>{{ t('returns.hold') }}</span></button>
+      <div class="k-return-links">
+        <button class="k-link" @click="dismissedOn = today">{{ t('returns.showAll') }}</button>
+        <button class="k-link" @click="fixMissed">{{ t('returns.fix') }}</button>
+      </div>
+    </section>
+
+    <template v-else>
+    <NuxtLink v-if="todayReturn" to="/app/returns" class="k-count">
+      <strong>{{ returns.list.length }}</strong>
+      <span>{{ t('returns.countText') }}<br>{{ t('returns.countSub') }}</span>
+      <svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l8 8-8 8" /></svg>
+    </NuxtLink>
     <div class="k-rows k-glass">
       <template v-for="sec in sections" :key="sec.key">
         <div v-if="sec.title" class="k-rows-label">{{ sec.title }}</div>
-        <div v-for="h in sec.list" :key="h.id" class="k-hrow" :class="{ off: sec.off }">
+        <div v-for="h in sec.list" :key="h.id" class="k-hrow" :class="{ off: sec.off, open: openId === h.id }">
+          <button v-if="openId === h.id" class="k-hhead" :aria-label="`${h.name}, ${t('common.close')}`" @click="openId = null"><span class="k-dot" :style="{ background: colorOf(h) }" />{{ h.name }}</button>
           <button
             v-if="openId !== h.id"
             class="k-hbtn" :class="{ holding: holding === h.id, pop: popId === h.id }"
@@ -356,18 +529,20 @@ async function toggleRestDay() {
               <b>{{ h.name }}</b>
               <small>{{ rowLabel(h) }}</small>
             </span>
+          </button>
+          <button v-if="openId !== h.id" class="k-hquick" data-no-ptr :aria-label="quickLabel(h)" @click="quick(h)">
             <span
               class="k-hglyph" aria-hidden="true"
-              :style="{ background: solid(h) ? 'rgba(255,255,255,0.95)' : 'var(--k-fill)', color: solid(h) ? colorOf(h) : 'var(--k-ink)', fontSize: counting(h) && (!statusOf(h) || statusOf(h) === 'partial') ? '13px' : '15px' }"
+              :style="{ background: solid(h) ? 'rgba(255,255,255,0.95)' : 'var(--k-fill)', color: solid(h) ? colorOf(h) : 'var(--k-ink)' }"
             >{{ rowGlyph(h) }}</span>
           </button>
-          <div v-else-if="counting(h)" class="k-hopts" role="group" :aria-label="h.name">
+          <div v-if="openId === h.id && counting(h)" class="k-hopts" role="group" :aria-label="h.name">
             <button class="big" :aria-label="t('editor.less', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) - goalStep(h.goal!))">−</button>
             <button :style="{ background: colorOf(h), color: '#fff' }" @click="openId = null">{{ fmtAmount(byHabit[h.id]?.amount ?? 0) }}/{{ fmtAmount(h.goal!) }}</button>
             <button class="big" :aria-label="t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) + goalStep(h.goal!))">+</button>
             <button :class="{ on: statusOf(h) === 'rest' }" :style="statusOf(h) === 'rest' ? { background: colorOf(h) } : undefined" :aria-pressed="statusOf(h) === 'rest'" @click="pick(h, 'rest')">{{ t('status.restShort') }}</button>
           </div>
-          <div v-else class="k-hopts" role="group" :aria-label="h.name">
+          <div v-else-if="openId === h.id" class="k-hopts" role="group" :aria-label="h.name">
             <button
               v-for="o in options(h)" :key="o.s" :class="{ on: statusOf(h) === o.s }"
               :style="statusOf(h) === o.s ? { background: colorOf(h) } : undefined" :aria-pressed="statusOf(h) === o.s"
@@ -377,8 +552,21 @@ async function toggleRestDay() {
         </div>
       </template>
     </div>
+    <section v-if="todayReturn && missedHabits.length && reasons.length" class="k-why">
+      <b>{{ t('returns.why') }}</b>
+      <div class="k-chips" role="group" :aria-label="t('returns.why')">
+        <button
+          v-for="r in reasons" :key="r.id" class="k-chip card" :class="{ on: missedReason === r.id }" :aria-pressed="missedReason === r.id"
+          @click="setMissedReason(r.id)"
+        >{{ r.name }}</button>
+      </div>
+      <small>{{ missedReason == null ? t('returns.whyNote') : t('returns.whySaved') }}</small>
+    </section>
+    </template>
+    </div>
 
-    <div class="k-today-rest" style="display:flex; justify-content:center; padding-top:8px;">
+    <div class="k-today-rest" style="display:flex; flex-direction:column; align-items:center; gap:4px; padding-top:10px;">
+      <p v-if="!hintSeen && !returning" class="k-micro">{{ t('today.holdHint') }}</p>
       <button v-if="unlogged.length || canUndoRest" class="k-link" style="font-size:15px;" @click="toggleRestDay">
         {{ restLabel }}
       </button>

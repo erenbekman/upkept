@@ -6,6 +6,7 @@ const habitsRepo = useHabits()
 const entriesRepo = useEntries()
 const db = useDb()
 const plus = usePlus()
+const { show: toast } = useToast()
 const { mono, accentHex } = useTheme()
 const { locale } = useLocale()
 
@@ -22,6 +23,8 @@ const monthEntries = ref<Entry[]>([])
 const history = ref<Entry[]>([])
 const reasons = ref<ReasonTag[]>([])
 const startDate = ref<string | null>(null)
+const returnsRepo = useReturns()
+const returnCount = ref(0)
 const loaded = ref(false)
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -37,6 +40,7 @@ async function load() {
   history.value = await entriesRepo.getRange('2000-01-01', today)
   reasons.value = await entriesRepo.listReasons()
   startDate.value = await db.getMeta('challenge_start_date')
+  returnCount.value = (await returnsRepo.read()).list.length
   if (!selected.value.startsWith(`${year.value}-${pad(month.value)}`)) selected.value = isCurrent.value ? today : dateOf(Math.max(1, lastDay.value))
   loaded.value = true
   if (view.value === 'grid') scrollGrid()
@@ -149,11 +153,11 @@ const habitMonth = computed(() => habits.value.map((h) => {
   let done = 0
   let plan = 0
   for (const d of dates.value) {
-    if (d > today) break
     const e = entryMap.value[`${h.id}-${d}`]
+    if (d > today || (d === today && !e)) break
     if (!plannedOn(h, d, e) || e?.status === 'rest') continue
     plan++
-    if (e?.status === 'done') done++
+    if (e?.status === 'done' || e?.status === 'partial') done++
   }
   return { h, color: colorOf(h), done, plan, pct: plan ? Math.round((done / plan) * 100) : 0 }
 }))
@@ -164,8 +168,9 @@ const streaks = computed(() => {
   const max = Math.max(1, ...list.map(s => s.best))
   return list.map((s, i) => ({ ...s, color: colorOf(habits.value[i]), w: `${Math.round((s.days / max) * 100)}%` }))
 })
+const settled = (d: string) => d < today || (d === today && dayLogged(habits.value, monthEntries.value, d))
 const tiles = computed(() => {
-  const past = dates.value.filter(d => d <= today).map(d => fractions.value[d]).filter((v): v is number => v != null)
+  const past = dates.value.filter(settled).map(d => fractions.value[d]).filter((v): v is number => v != null)
   let run = 0
   let best = 0
   let full = 0
@@ -196,7 +201,7 @@ const week = computed(() => {
   const sum = [0, 0, 0, 0, 0, 0, 0]
   const cnt = [0, 0, 0, 0, 0, 0, 0]
   for (const d of dates.value) {
-    if (d > today) break
+    if (!settled(d)) break
     const f = fractions.value[d]
     if (f == null) continue
     const wd = weekdayOf(d)
@@ -206,15 +211,52 @@ const week = computed(() => {
   const avg = sum.map((s, i) => (cnt[i] ? s / cnt[i] : null))
   const order = mondayFirst.value ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6]
   const names = tList<string>('common.weekdayMin')
-  const vals = avg.filter((v): v is number => v != null)
-  const max = Math.max(0.01, ...vals)
-  const min = vals.length ? Math.min(...vals) : null
-  const hardest = min != null && vals.length > 1 && min < max ? avg.indexOf(min) : null
+  const max = Math.max(0.01, ...avg.filter((v): v is number => v != null))
+  const days = dates.value.filter(settled).flatMap((d) => {
+    const value = fractions.value[d]
+    return value == null ? [] : [{ date: d, value }]
+  })
+  const hardest = hardestWeekday(days)
   return {
     bars: order.map(i => ({ d: names[i], h: `${Math.max(8, Math.round(((avg[i] ?? 0) / max) * 70))}px`, op: avg[i] == null ? 0.15 : avg[i] === max ? 1 : 0.35 + ((avg[i] ?? 0) / max) * 0.4 })),
-    hardest: hardest != null ? fmtWeekdayLong(shiftDate('2024-01-07', hardest)) : null,
+    hardest: hardest != null ? { day: hardest, name: fmtWeekdayLong(shiftDate('2024-01-07', hardest)) } : null,
   }
 })
+const easeOpen = ref(false)
+const easePicked = ref<number[]>([])
+const chromeHidden = useState('chrome_hidden', () => false)
+watch(easeOpen, (v) => { chromeHidden.value = v })
+onUnmounted(() => { chromeHidden.value = false })
+const easeOptions = computed(() => {
+  const hard = week.value.hardest
+  if (!hard) return []
+  return habits.value
+    .filter(h => h.kind !== 'quit' && scheduledOn(h.days, shiftDate('2024-01-07', hard.day)) && withoutWeekday(h.days, hard.day) != null)
+    .map((h) => {
+      const past = dates.value.filter(d => settled(d) && weekdayOf(d) === hard.day && plannedOn(h, d, entryMap.value[`${h.id}-${d}`]) && entryMap.value[`${h.id}-${d}`]?.status !== 'rest')
+      const done = past.filter(d => ['done', 'partial'].includes(entryMap.value[`${h.id}-${d}`]?.status ?? '')).length
+      return { h, color: colorOf(h), done, total: past.length }
+    })
+})
+function openEase() {
+  easePicked.value = []
+  easeOpen.value = true
+  haptic()
+}
+function toggleEase(id: number) {
+  easePicked.value = easePicked.value.includes(id) ? easePicked.value.filter(x => x !== id) : [...easePicked.value, id]
+  haptic()
+}
+async function applyEase() {
+  const hard = week.value.hardest
+  if (!hard) return
+  const chosen = easeOptions.value.filter(o => easePicked.value.includes(o.h.id))
+  easeOpen.value = false
+  for (const { h } of chosen) await habitsRepo.update(h.id, { days: withoutWeekday(h.days, hard.day) })
+  haptic('success')
+  toast(t('progress.eased', { day: hard.name }))
+  await load()
+}
 const journey = computed(() => (startDate.value ? challengeDay(startDate.value, today) : null))
 </script>
 
@@ -354,10 +396,38 @@ const journey = computed(() => (startDate.value ? challengeDay(startDate.value, 
           <div class="k-week" aria-hidden="true">
             <div v-for="b in week.bars" :key="b.d"><i :style="{ height: b.h, opacity: b.op }" /><span>{{ b.d }}</span></div>
           </div>
-          <span v-if="week.hardest" style="font-size:12.5px; font-weight:500; color:var(--k-faint);">{{ t('progress.hardest', { day: week.hardest.toLocaleLowerCase(dateLocale()) }) }}</span>
+          <span v-if="week.hardest" style="font-size:12.5px; font-weight:500; color:var(--k-faint);">{{ t('progress.hardest', { day: week.hardest.name }) }}</span>
+          <button v-if="week.hardest && isCurrent && easeOptions.length" class="k-btn small" style="align-self:flex-start;" @click="openEase">{{ t('progress.ease', { day: week.hardest.name }) }}</button>
         </div>
+        <NuxtLink v-if="returnCount" to="/app/returns" class="k-count" style="margin-top:0;">
+          <strong>{{ returnCount }}</strong>
+          <span>{{ t('returns.countText') }}</span>
+          <svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l8 8-8 8" /></svg>
+        </NuxtLink>
         <SummaryCard v-if="plus.supported" :habits="habits" :entries="history" :year="year" :month="month" :today="today" :challenge-start="startDate" />
       </div>
     </template>
   </div>
+
+  <template v-if="easeOpen && week.hardest">
+    <div class="k-sheet-scrim" @click="easeOpen = false" />
+    <div class="k-sheet" role="dialog" aria-modal="true" :aria-label="t('progress.easeTitle', { day: week.hardest.name })">
+      <span class="k-grabber" aria-hidden="true" />
+      <div style="display:flex; flex-direction:column; gap:3px;">
+        <span class="k-title">{{ t('progress.easeTitle', { day: week.hardest.name }) }}</span>
+        <span style="font-size:14px; font-weight:500; color:var(--k-sub);">{{ t('progress.easeText') }}</span>
+      </div>
+      <div class="k-group" style="background:var(--k-fill);">
+        <button v-for="o in easeOptions" :key="o.h.id" class="k-row tall k-ease" role="checkbox" :aria-checked="easePicked.includes(o.h.id)" @click="toggleEase(o.h.id)">
+          <span class="k-dot" :style="{ background: o.color }" />
+          <span class="k-row-label"><span style="font-size:15.5px; font-weight:650;">{{ o.h.name }}</span><small>{{ t('progress.easeLine', { done: o.done, total: o.total, day: week.hardest.name }) }}</small></span>
+          <span class="k-ease-check" :class="{ on: easePicked.includes(o.h.id) }" aria-hidden="true">✓</span>
+        </button>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1.6fr; gap:8px;">
+        <button class="k-btn" @click="easeOpen = false">{{ t('common.cancel') }}</button>
+        <button class="k-btn primary" :disabled="!easePicked.length" @click="applyEase">{{ t('progress.easeApply') }}</button>
+      </div>
+    </div>
+  </template>
 </template>

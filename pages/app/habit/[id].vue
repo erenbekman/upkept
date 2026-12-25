@@ -58,8 +58,8 @@ const strip = computed(() => monthDays.value.map((d) => {
 const monthStat = computed(() => {
   if (!habit.value) return { done: 0, planned: 0, pct: 0 }
   const h = habit.value
-  const days = monthDays.value.filter(d => d <= today && plannedOn(h, d, byDate.value[d]) && byDate.value[d]?.status !== 'rest')
-  const done = days.filter(d => byDate.value[d]?.status === 'done').length
+  const days = monthDays.value.filter(d => (d < today || !!byDate.value[d]) && d <= today && plannedOn(h, d, byDate.value[d]) && byDate.value[d]?.status !== 'rest')
+  const done = days.filter(d => ['done', 'partial'].includes(byDate.value[d]?.status ?? '')).length
   return { done, planned: days.length, pct: days.length ? Math.round((done / days.length) * 100) : 0 }
 })
 const topReason = computed(() => {
@@ -71,7 +71,8 @@ const topReason = computed(() => {
   const r = reasons.value.find(x => x.id === best![0])
   return r ? { name: r.name, n: best[1] } : null
 })
-const streakFill = computed(() => fillGradient(streak.value.best ? streak.value.days / streak.value.best : 0, color.value, 'var(--k-empty)', 6, 84))
+const kept = computed(() => history.value.filter(e => e.status === 'done' || e.status === 'partial').length)
+const keptFill = computed(() => fillGradient(monthStat.value.pct / 100, color.value, 'var(--k-empty)', 6, 84))
 const groups = computed(() => all.value.map(h => h.group_name).filter(Boolean) as string[])
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -110,6 +111,11 @@ async function saveReminder(remind: string | null) {
   if (draft.value) draft.value = { ...draft.value, remind: reminder.habitTimes.value[id] ?? null }
 }
 
+const from = String(window.history.state?.back ?? '')
+const backLabel = computed(() => {
+  if (from.startsWith('/app/progress')) return t('tabs.progress')
+  return from.startsWith('/app/archive') ? t('habits.archive') : t('tabs.settings')
+})
 function back() {
   if (window.history.state?.back) router.back()
   else navigateTo('/app/settings')
@@ -143,7 +149,7 @@ async function restore() {
     <div class="k-nav">
       <button class="k-back" @click="back">
         <svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8" /></svg>
-        {{ t('tabs.settings') }}
+        {{ backLabel }}
       </button>
     </div>
 
@@ -152,10 +158,11 @@ async function restore() {
     <div v-else-if="habit && draft" class="k-stack" style="padding-top:8px; padding-bottom:40px;">
       <div style="display:flex; flex-direction:column; gap:14px;">
         <div style="display:flex; align-items:flex-end; gap:14px; padding:0 4px;">
-          <span class="k-fill-text" role="img" :aria-label="t('habit.streakAria', { n: streak.days })" style="font-size:128px; line-height:0.82;" :style="{ backgroundImage: streakFill }">{{ streak.days }}</span>
+          <span class="k-fill-text" role="img" :aria-label="t('habit.keptAria', { n: kept })" style="line-height:0.82;" :style="{ backgroundImage: keptFill, fontSize: kept > 99 ? '92px' : '128px' }">{{ kept }}</span>
           <span style="display:flex; flex-direction:column; gap:2px; padding-bottom:6px; min-width:0;">
             <span style="font-size:26px; font-weight:850; letter-spacing:-0.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ habit.name }}</span>
-            <span style="font-size:15px; font-weight:600; color:var(--k-sub);">{{ t('habit.streakSub', { n: streak.best }) }}</span>
+            <span style="font-size:15px; font-weight:600; color:var(--k-sub);">{{ t(habit.kind === 'quit' ? 'habit.clearSub' : 'habit.keptSub') }}</span>
+            <span style="font-size:13px; font-weight:500; color:var(--k-faint);">{{ t('habit.streakSub', { n: streak.days, best: streak.best }) }}</span>
           </span>
         </div>
         <div class="k-panel">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { habitWeight, plannedOn, dayLayers, dayFraction, fillGradient } from '../composables/useDayFill.ts'
+import { habitWeight, plannedOn, dayLayers, dayFraction, dayLogged, fillGradient } from '../composables/useDayFill.ts'
 
 const habit = (id, extra = {}) => ({ id, color: '#ff5a36', days: null, goal: null, kind: 'build', created_at: '2026-01-01', ...extra })
 
@@ -38,4 +38,12 @@ test('layers split the number evenly between planned habits', () => {
 test('fill gradient clamps to the glyph band', () => {
   assert.match(fillGradient(2, '#f00', '#eee'), /#f00 86\.0%/)
   assert.match(fillGradient(-1, '#f00', '#eee'), /#f00 12\.0%/)
+})
+
+test('dayLogged needs an entry for every planned habit', () => {
+  const habits = [habit(1), habit(2)]
+  const one = [{ habit_id: 1, date: '2026-07-03', status: 'missed', amount: null }]
+  assert.equal(dayLogged(habits, one, '2026-07-03'), false)
+  assert.equal(dayLogged(habits, [...one, { habit_id: 2, date: '2026-07-03', status: 'done', amount: null }], '2026-07-03'), true)
+  assert.equal(dayLogged([habit(1), habit(2, { days: 1 })], one, '2026-07-03'), true)
 })

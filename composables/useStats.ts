@@ -1,11 +1,11 @@
-import { daysInMonth, localDay, scheduledOn, shiftDate } from './useDates.ts'
+import { daysInMonth, localDay, scheduledOn, shiftDate, weekdayOf } from './useDates.ts'
 
 export interface StatHabit { id: number; name: string; created_at: string; color?: string | null; icon?: string | null; days?: number | null }
 export interface StatEntry { habit_id: number; date: string; status: string; reason_tag_id: number | null }
 
 export interface MonthStats {
   slots: number
-  filled: number
+  kept: number
   completion: number
   consistency: number
   topReasonId: number | null
@@ -17,7 +17,7 @@ const maxDate = (...d: (string | null | undefined)[]) =>
 
 // A day is a "slot" only if the habit could plausibly have been kept that day:
 // inside the month, on/after the habit was created and the challenge started,
-// and not in the future. Days the user marked anyway (past days can be filled
+// and before today, which only counts once it is marked. Days the user marked anyway (past days can be filled
 // in by hand) always count, so consistency can never exceed 100%.
 export function monthStats(input: {
   habits: StatHabit[]
@@ -44,7 +44,7 @@ export function monthStats(input: {
     for (let d = 1; d <= last; d++) {
       const date = day(d)
       if (rested.has(`${h.id}-${date}`)) continue
-      if (marked.has(`${h.id}-${date}`) || (date >= from && date <= today && scheduledOn(h.days, date))) slots++
+      if (marked.has(`${h.id}-${date}`) || (date >= from && date < today && scheduledOn(h.days, date))) slots++
     }
   }
 
@@ -61,9 +61,9 @@ export function monthStats(input: {
 
   return {
     slots,
-    filled: own.length,
+    kept: done + partial,
     completion: slots ? Math.round(((done + partial * 0.5) / slots) * 100) : 0,
-    consistency: slots ? Math.round((own.length / slots) * 100) : 0,
+    consistency: slots ? Math.round(((done + partial) / slots) * 100) : 0,
     topReasonId,
     topReasonCount,
   }
@@ -88,7 +88,7 @@ export function periodSummary(input: {
   const months = month ? [month] : Array.from({ length: 12 }, (_, i) => i + 1)
   const active = new Set(habits.map(h => h.id))
   let slots = 0
-  let filled = 0
+  let shown = 0
   const keptDates: string[] = []
   let kept = 0
   for (const m of months) {
@@ -96,7 +96,7 @@ export function periodSummary(input: {
     const own = entries.filter(e => e.date.startsWith(prefix) && active.has(e.habit_id))
     const stats = monthStats({ habits, entries: own, year, month: m, today, challengeStart })
     slots += stats.slots
-    filled += stats.filled
+    shown += stats.kept
     for (const e of own) {
       if (e.status !== 'done' && e.status !== 'partial') continue
       kept++
@@ -114,8 +114,19 @@ export function periodSummary(input: {
     kept,
     activeDays: days.length,
     bestRun,
-    consistency: slots ? Math.round((filled / slots) * 100) : 0,
+    consistency: slots ? Math.round((shown / slots) * 100) : 0,
   }
+}
+
+export function hardestWeekday(days: { date: string; value: number }[]): number | null {
+  if (!days.length) return null
+  const byDay = new Map<number, number[]>()
+  for (const { date, value } of days) byDay.set(weekdayOf(date), [...(byDay.get(weekdayOf(date)) ?? []), value])
+  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length
+  const known = [...byDay].filter(([, list]) => list.length >= 2).map(([day, list]) => ({ day, value: mean(list) }))
+  if (known.length < 3) return null
+  const low = known.reduce((a, b) => (b.value < a.value ? b : a))
+  return mean(days.map(d => d.value)) - low.value >= 0.1 ? low.day : null
 }
 
 // Today still being unmarked must not read as a broken streak — at 9am you

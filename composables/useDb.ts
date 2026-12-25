@@ -49,5 +49,9 @@ export function useDb() {
     )
   }
 
-  return { query, run, touch, replaceAll, lastInsertId, getMeta, setMeta }
+  function cacheMeta(key: string, value: string) {
+    return replaceAll([{ statement: 'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)', values: [key, value] }])
+  }
+
+  return { query, run, touch, cacheMeta, replaceAll, lastInsertId, getMeta, setMeta }
 }

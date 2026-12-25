@@ -65,9 +65,14 @@ export function useEntries() {
     return getRange(first, last)
   }
 
+  async function countKept() {
+    const rows = await db.query<{ n: number }>("SELECT COUNT(*) AS n FROM entries WHERE status IN ('done', 'partial')")
+    return rows[0].n
+  }
+
   function listReasons() {
     return db.query<ReasonTag>('SELECT * FROM reason_tags ORDER BY sort_order, id')
   }
 
-  return { upsert, remove, getForDate, getRange, getMonth, listReasons }
+  return { upsert, remove, getForDate, getRange, getMonth, countKept, listReasons }
 }

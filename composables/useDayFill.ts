@@ -36,6 +36,11 @@ export function dayFraction(habits: FillHabit[], entries: FillEntry[], date: str
   return planned.reduce((a, h) => a + habitWeight(h, byHabit[h.id]), 0) / planned.length
 }
 
+export function dayLogged(habits: FillHabit[], entries: FillEntry[], date: string): boolean {
+  const logged = new Set(entries.filter(e => e.date === date).map(e => e.habit_id))
+  return habits.every(h => logged.has(h.id) || !plannedOn(h, date))
+}
+
 export function fractionsByDate(habits: FillHabit[], entries: FillEntry[], dates: string[]): Record<string, number | null> {
   const grouped = new Map<string, FillEntry[]>()
   for (const e of entries) {

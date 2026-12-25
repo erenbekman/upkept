@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS habits (
   kind TEXT NOT NULL DEFAULT 'build' CHECK (kind IN ('build', 'quit')),
   group_name TEXT CHECK (length(group_name) BETWEEN 1 AND 40),
   health_metric TEXT CHECK (length(health_metric) <= 32),
+  small_step TEXT CHECK (length(small_step) BETWEEN 1 AND 40),
   sort_order  INTEGER NOT NULL DEFAULT 0,
   active      INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
@@ -62,4 +63,5 @@ export const ALTERS = [
   "ALTER TABLE habits ADD COLUMN group_name TEXT CHECK (length(group_name) BETWEEN 1 AND 40)",
   "ALTER TABLE entries ADD COLUMN amount REAL CHECK (amount >= 0)",
   'ALTER TABLE habits ADD COLUMN health_metric TEXT CHECK (length(health_metric) <= 32)',
+  'ALTER TABLE habits ADD COLUMN small_step TEXT CHECK (length(small_step) BETWEEN 1 AND 40)',
 ]

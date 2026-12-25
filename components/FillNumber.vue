@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FillLayer } from '~/composables/useDayFill'
+import type { Seam } from '~/composables/useSeams'
 
 const props = withDefaults(defineProps<{
   text: string
@@ -9,9 +10,14 @@ const props = withDefaults(defineProps<{
   flash?: boolean
   slowId?: number | null
   glow?: string
-}>(), { live: false, flash: false, slowId: null, glow: 'var(--k-accent)' })
+  trace?: number
+  seams?: Seam[]
+  crack?: Seam | null
+  sealing?: boolean
+}>(), { live: false, flash: false, slowId: null, glow: 'var(--k-accent)', trace: 0, seams: () => [], crack: null, sealing: false })
 
 const W = 350
+const EDGE = 28
 const uid = useId()
 const clipId = `kclip-${uid}`
 
@@ -19,7 +25,18 @@ const fs = computed(() => Math.min(300, Math.floor(345 / (Math.max(1, props.text
 const H = computed(() => Math.round(fs.value * 0.8))
 const base = computed(() => fs.value * 0.765)
 const fullH = computed(() => fs.value * 0.725 + 4)
+const traceTop = computed(() => base.value + 3 - Math.min(1, props.trace) * fullH.value)
 const spacing = computed(() => `${(-fs.value * 0.06).toFixed(1)}px`)
+
+const cuts = (s: Seam, index: number) => seamPaths(s, index, Math.max(1, props.text.length), W, H.value, fs.value)
+const scale = computed(() => fs.value / 287)
+const goldWidth = computed(() => Math.max(1.3, 2.6 - props.seams.length * 0.05) * scale.value)
+const golds = computed(() => props.seams.map((s, i) => {
+  const fresh = props.sealing && i === props.seams.length - 1
+  return { key: s.seed, fresh, width: goldWidth.value * (fresh ? 1.8 : 1), paths: cuts(s, i) }
+}))
+const crackPaths = computed(() => (props.crack ? cuts(props.crack, props.seams.length - (props.sealing ? 1 : 0)) : []))
+const crackWidth = computed(() => (props.crack ? 9 + cutCount(props.crack.gap) * 2.5 : 0) * scale.value)
 
 const amounts = new Map<number, number>()
 const paths = ref<{ id: number; d: string; color: string; opacity: number }[]>([])
@@ -48,12 +65,12 @@ function build(animated: boolean) {
     const isTop = out.length === 0
     const amp = !animated ? 0 : isTop ? (total > 0.02 && total < 0.985 ? 3.4 : 0.6) : 1.1
     const yb = base.value + 3 - c * fullH.value
-    let d = `M0 ${bottom} L0 `
-    for (let x = 0; x <= W; x += 7) {
+    let d = `M${-EDGE} ${bottom} L${-EDGE} `
+    for (let x = -EDGE; x <= W + EDGE; x += 7) {
       const y = yb + slope * (x - W / 2) + Math.sin(x * 0.045 + phase * (isTop ? 1 : 0.6) + i) * amp
-      d += (x === 0 ? '' : ` L${x} `) + y.toFixed(1)
+      d += (x === -EDGE ? '' : ` L${x} `) + y.toFixed(1)
     }
-    out.push({ id: l.id, d: `${d} L${W} ${bottom} Z`, color: l.color, opacity: l.faded ? 0.35 : 1 })
+    out.push({ id: l.id, d: `${d} L${W + EDGE} ${bottom} Z`, color: l.color, opacity: l.faded ? 0.35 : 1 })
   }
   paths.value = out
 }
@@ -127,7 +144,14 @@ onUnmounted(() => {
       </defs>
       <text :x="W / 2" :y="base" text-anchor="middle" :font-size="fs" font-weight="900" :letter-spacing="spacing" fill="var(--k-empty)" style="font-family: var(--k-font)">{{ text }}</text>
       <g :clip-path="`url(#${clipId})`">
+        <rect v-if="trace > 0" class="k-number-trace" :x="-EDGE" :y="traceTop" :width="W + EDGE * 2" :height="H + 10 - traceTop" :fill="glow" />
         <path v-for="p in paths" :key="p.id" :d="p.d" :fill="p.color" :fill-opacity="p.opacity" />
+        <path v-for="d in crackPaths" :key="`e${d}`" class="k-crack rim" :class="{ closing: sealing }" :d="d" :stroke-width="crackWidth + 3" />
+        <path v-for="d in crackPaths" :key="d" class="k-crack" :class="{ closing: sealing }" :d="d" :stroke-width="crackWidth" />
+        <g v-for="g in golds" :key="g.key" class="k-seam" :class="{ fresh: g.fresh }">
+          <path v-for="d in g.paths" :key="`e${d}`" :d="d" pathLength="1" class="edge" :stroke-width="g.width + 1.6" />
+          <path v-for="d in g.paths" :key="d" :d="d" pathLength="1" class="gold" :stroke-width="g.width" />
+        </g>
       </g>
       <text
         v-if="flash" class="k-number-glow" :x="W / 2" :y="base" text-anchor="middle" :font-size="fs" font-weight="900"
@@ -139,6 +163,20 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.k-number-trace { opacity: .2; }
+.k-seam path, .k-crack { fill: none; stroke-linejoin: round; }
+.k-seam .edge { stroke: var(--k-bg); opacity: .7; }
+.k-seam .gold { stroke: var(--k-gold); }
+.k-seam.fresh path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: seal 1s .25s cubic-bezier(.4, 0, .2, 1) forwards; }
+.k-crack { stroke: var(--k-bg); }
+.k-crack.rim { stroke: color-mix(in srgb, var(--k-ink) 26%, var(--k-empty)); }
+.k-crack.closing { animation: close .5s .9s ease forwards; }
+@keyframes seal { to { stroke-dashoffset: 0; } }
+@keyframes close { to { stroke-width: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .k-seam.fresh path { animation: none; stroke-dashoffset: 0; }
+  .k-crack.closing { display: none; }
+}
 .k-number-glow { animation: glow 1.1s ease-out both; transform-box: fill-box; transform-origin: center; }
 @keyframes glow { 0% { opacity: 0; transform: scale(.96); } 30% { opacity: 1; transform: scale(1.02); } 100% { opacity: 0; transform: scale(1); } }
 </style>

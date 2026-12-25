@@ -63,6 +63,46 @@ function cycle(i: number) {
 const resetDemo = () => { demo.value = [...INITIAL] }
 onUnmounted(() => clearTimeout(flashTimer))
 
+const OLD_SEAMS = [{ seed: 'a', gap: 1 }, { seed: 'd', gap: 4 }, { seed: 'g', gap: 1 }]
+const BREAK = { seed: 'break', gap: 1 }
+const backLayers: FillLayer[] = [
+  { id: 1, color: DEMO_COLORS[0], value: 0.25, faded: false },
+  { id: 2, color: DEMO_COLORS[1], value: 0.25, faded: false },
+]
+const healed = ref(false)
+const sealing = ref(false)
+const holding = ref(false)
+const backSeams = computed(() => (healed.value ? [...OLD_SEAMS, BREAK] : OLD_SEAMS))
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+let sealTimer: ReturnType<typeof setTimeout> | undefined
+function seal() {
+  holding.value = false
+  healed.value = true
+  sealing.value = true
+  sealTimer = setTimeout(() => { sealing.value = false }, 1900)
+}
+function startHold() {
+  holding.value = true
+  clearTimeout(holdTimer)
+  holdTimer = setTimeout(seal, 800)
+}
+function endHold() {
+  holding.value = false
+  clearTimeout(holdTimer)
+}
+function onHoldClick(e: MouseEvent) {
+  if (e.detail === 0) seal()
+}
+function breakAgain() {
+  clearTimeout(sealTimer)
+  sealing.value = false
+  healed.value = false
+}
+onUnmounted(() => {
+  clearTimeout(holdTimer)
+  clearTimeout(sealTimer)
+})
+
 const missChips = L.diff.chips.map((label, i) => ({ label, on: i === 0 }))
 const reasonBars = [
   { label: L.diff.reasons[0], count: 8 },
@@ -71,8 +111,9 @@ const reasonBars = [
   { label: L.diff.reasons[3], count: 3 },
 ].map(r => ({ ...r, w: Math.round((r.count / 8) * 100) + '%' }))
 
+const shot = (name: string) => `/landing/${name}${props.lang === 'en' ? '-en' : ''}.webp`
 const SHOTS = ['month-dark', 'grid-dark', 'numbers-dark']
-const progress = L.progress.items.map((it, i) => ({ ...it, src: `/landing/${SHOTS[i]}.webp` }))
+const progress = L.progress.items.map((it, i) => ({ ...it, src: shot(SHOTS[i]) }))
 
 const STEP_FILL = [1 / 3, 2 / 3, 1]
 const steps = L.how.steps.map((st, i) => ({
@@ -106,6 +147,7 @@ const platforms = [
         </NuxtLink>
         <div class="nav-links">
           <a href="#fill">{{ L.nav.fill }}</a>
+          <a href="#donus">{{ L.nav.back }}</a>
           <a href="#progress">{{ L.nav.progress }}</a>
           <a href="#widget">{{ L.nav.widget }}</a>
           <NuxtLink
@@ -135,7 +177,7 @@ const platforms = [
             <span class="hero-note">{{ L.hero.note }}</span>
           </div>
           <div class="hero-shot">
-            <div class="device"><img src="/landing/today-dark.webp" :alt="L.hero.shot" width="320" height="696" fetchpriority="high"></div>
+            <div class="device"><img :src="shot('today-dark')" :alt="L.hero.shot" width="320" height="696" fetchpriority="high"></div>
           </div>
         </section>
 
@@ -165,6 +207,44 @@ const platforms = [
                 <span class="demo-state">{{ L.fill.states[demo[i]] }}</span>
               </button>
               <button type="button" class="demo-reset" @click="resetDemo">{{ L.fill.reset }}</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="donus" class="sec">
+          <div class="sec-head">
+            <div class="eyebrow">{{ L.back.eyebrow }}</div>
+            <h2>{{ L.back.titleA }}<span class="em">{{ L.back.titleEm }}</span></h2>
+            <p class="lead">{{ L.back.lead }}</p>
+          </div>
+          <div class="card demo">
+            <div class="demo-num">
+              <div class="demo-top">
+                <span>{{ L.back.day }}</span>
+                <span class="back-count" :class="{ healed }">{{ healed ? fill(L.back.healed, backSeams.length) : L.back.broken }}</span>
+              </div>
+              <FillNumber
+                class="back-num" text="40" :layers="backLayers" :label="healed ? L.back.ariaHealed : L.back.ariaBroken" live
+                :seams="backSeams" :crack="!healed || sealing ? BREAK : null" :sealing="sealing"
+              />
+            </div>
+            <div class="back-side">
+              <div v-for="pt in L.back.points" :key="pt.title">
+                <div class="col-title">{{ pt.title }}</div>
+                <div class="col-body">{{ pt.body }}</div>
+              </div>
+              <button
+                v-if="!healed" type="button" class="back-hold" :class="{ on: holding }"
+                @pointerdown="startHold" @pointerup="endHold" @pointerleave="endHold" @pointercancel="endHold"
+                @click="onHoldClick" @contextmenu.prevent
+              >
+                <i aria-hidden="true" />
+                <span>{{ L.back.hold }}<small>{{ L.back.step }}</small></span>
+              </button>
+              <div v-else class="back-done" role="status">
+                <b>{{ L.back.done }}</b>
+                <button type="button" @click="breakAgain">{{ L.back.again }}</button>
+              </div>
             </div>
           </div>
         </section>
@@ -244,6 +324,21 @@ const platforms = [
               <div class="col-body">{{ s.body }}</div>
             </div>
           </div>
+        </section>
+
+        <section id="plus" class="sec">
+          <div class="sec-head">
+            <div class="eyebrow">{{ L.plus.eyebrow }}</div>
+            <h2>{{ L.plus.titleA }}<span class="em">{{ L.plus.titleEm }}</span></h2>
+            <p class="lead">{{ L.plus.lead }}</p>
+          </div>
+          <div class="cols3">
+            <div v-for="p in L.plus.items" :key="p.title" class="card plat">
+              <div class="col-title">{{ p.title }}</div>
+              <div class="col-body">{{ p.body }}</div>
+            </div>
+          </div>
+          <div class="plat-note">{{ L.plus.note }}</div>
         </section>
 
         <section id="gizlilik" class="sec">
@@ -334,6 +429,7 @@ const platforms = [
   --k-bg: #f3f4f6; --k-card: #ffffff; --k-fill: #e9ebee; --k-empty: #e3e5ea;
   --k-ink: #111114; --k-sub: #62656e; --k-accent: #ff5a36; --k-accent-ink: #bb381a;
   --k-font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --k-gold: #d39a12; --k-on-gold: #17120a;
   --em: #e8441e;
   position: relative; min-height: 100dvh; overflow: hidden;
   background: var(--k-bg); color: var(--k-ink); font-family: var(--k-font);
@@ -408,6 +504,23 @@ h2 { font-weight: 820; font-size: clamp(36px, 4.6vw, 56px); letter-spacing: -0.0
 .demo-name { position: relative; flex: 1; font-size: 17px; font-weight: 650; }
 .demo-state { position: relative; font-size: 14px; font-weight: 700; opacity: 0.75; }
 .demo-reset { align-self: flex-end; margin-top: 4px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: var(--k-sub); cursor: pointer; padding: 6px 4px; }
+
+.back-side { display: flex; flex-direction: column; gap: 22px; }
+.back-num { --k-bg: var(--k-card); }
+.back-count { font-variant-numeric: tabular-nums; }
+.back-count.healed { color: #85600a; }
+.back-hold {
+  position: relative; min-height: 64px; border: 0; border-radius: 32px; overflow: hidden; cursor: pointer;
+  background: var(--k-ink); color: #fff; font: inherit; font-size: 17px; font-weight: 750;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.back-hold i { position: absolute; inset: 0; background: var(--k-gold); transform: scaleX(0); transform-origin: left; transition: transform 0.25s; }
+.back-hold.on i { transform: none; transition: transform 0.8s linear; }
+.back-hold.on { color: var(--k-on-gold); }
+.back-hold span { position: relative; }
+.back-hold small { display: block; font-size: 13px; font-weight: 600; opacity: 0.8; }
+.back-done { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 12px 0 24px; border-radius: 32px; background: var(--k-gold); color: var(--k-on-gold); font-size: 17px; }
+.back-done button { min-height: 44px; padding: 0 14px; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 700; color: inherit; cursor: pointer; }
 
 .two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 24px; }
 .miss, .summary { padding: 32px; }

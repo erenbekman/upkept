@@ -103,13 +103,27 @@ onUnmounted(() => {
   clearTimeout(sealTimer)
 })
 
-const missChips = L.diff.chips.map((label, i) => ({ label, on: i === 0 }))
-const reasonBars = [
-  { label: L.diff.reasons[0], count: 8 },
-  { label: L.diff.reasons[1], count: 5 },
-  { label: L.diff.reasons[2], count: 4 },
-  { label: L.diff.reasons[3], count: 3 },
-].map(r => ({ ...r, w: Math.round((r.count / 8) * 100) + '%' }))
+type MissState = 'done' | 'partial' | 'rest' | 'missed'
+const MISS_STATES: MissState[] = ['done', 'partial', 'rest', 'missed']
+const WEEK_BEFORE: MissState[] = ['done', 'done', 'partial', 'done', 'rest', 'done']
+const REASON_COUNTS = [6, 5, 4, 3]
+const missState = ref<MissState>('missed')
+const missReason = ref<number | null>(null)
+const missWeek = computed(() => [...WEEK_BEFORE, missState.value].map((state, i) => ({ state, label: L.diff.week[i] })))
+const missNote = computed(() => (missState.value === 'missed' && missReason.value !== null ? L.diff.notes.reason : L.diff.notes[missState.value]))
+const reasonBars = computed(() => {
+  const list = L.diff.reasons.map((label, id) => ({ id, label, on: missReason.value === id, count: REASON_COUNTS[id] + (missReason.value === id ? 1 : 0) }))
+  list.sort((a, b) => b.count - a.count || Number(b.on) - Number(a.on))
+  return list.map(r => ({ ...r, w: `${Math.round((r.count / list[0].count) * 100)}%` }))
+})
+function pickState(state: MissState) {
+  missState.value = state
+  if (state !== 'missed') missReason.value = null
+}
+function pickReason(id: number) {
+  missState.value = 'missed'
+  missReason.value = missReason.value === id ? null : id
+}
 
 const shot = (name: string) => `/landing/${name}${props.lang === 'en' ? '-en' : ''}.webp`
 const SHOTS = ['month-dark', 'grid-dark', 'numbers-dark']
@@ -259,23 +273,42 @@ const platforms = [
             <div class="card miss">
               <div class="miss-title">{{ L.diff.habit }}</div>
               <div class="miss-sub">{{ L.diff.question }}</div>
-              <div class="opts">
-                <div v-for="(b, i) in L.diff.buttons" :key="b" class="opt" :class="{ on: i === 3 }">{{ b }}</div>
+              <div class="opts" role="group" :aria-label="L.diff.question">
+                <button
+                  v-for="(state, i) in MISS_STATES" :key="state" type="button" class="opt" :class="{ on: missState === state }"
+                  :aria-pressed="missState === state" @click="pickState(state)"
+                >{{ L.diff.buttons[i] }}</button>
               </div>
-              <div class="reason-label">{{ L.diff.reason }} <span>· {{ L.diff.optional }}</span></div>
-              <div class="chips">
-                <div v-for="c in missChips" :key="c.label" class="chip" :class="{ on: c.on }">{{ c.label }}</div>
+              <div class="reason" :class="{ dim: missState !== 'missed' }">
+                <div class="reason-label">{{ L.diff.reason }} <span>· {{ L.diff.optional }}</span></div>
+                <div class="chips" role="group" :aria-label="L.diff.reason">
+                  <button
+                    v-for="(label, i) in L.diff.reasons" :key="label" type="button" class="chip" :class="{ on: missReason === i }"
+                    :aria-pressed="missReason === i" @click="pickReason(i)"
+                  >{{ label }}</button>
+                </div>
+              </div>
+              <div class="week">
+                <div class="week-days" aria-hidden="true">
+                  <div v-for="(d, i) in missWeek" :key="i" class="week-day" :class="[d.state, { today: i === 6 }]">
+                    <div class="tube"><i /><span v-if="d.state === 'missed'">✕</span></div>
+                    <small>{{ d.label }}</small>
+                  </div>
+                </div>
+                <p role="status">{{ missNote }}</p>
               </div>
             </div>
             <div class="card summary">
-              <div class="sum-eyebrow">{{ L.diff.overTime }}</div>
-              <div class="sum-head">{{ L.diff.topReason }}</div>
-              <div class="bars">
-                <div v-for="r in reasonBars" :key="r.label" class="bar">
+              <div class="sum-eyebrow">{{ L.diff.topReason }}</div>
+              <Transition name="swap" mode="out-in">
+                <div :key="reasonBars[0].id" class="sum-head">{{ reasonBars[0].label }}</div>
+              </Transition>
+              <TransitionGroup name="rank" tag="div" class="bars">
+                <div v-for="r in reasonBars" :key="r.id" class="bar" :class="{ on: r.on }">
                   <div class="bar-top"><span>{{ r.label }}</span><span class="bar-count">{{ fill(L.diff.times, r.count) }}</span></div>
                   <div class="bar-track"><div class="bar-fill" :style="{ width: r.w }" /></div>
                 </div>
-              </div>
+              </TransitionGroup>
               <div class="sum-foot">{{ L.diff.foot }}</div>
             </div>
           </div>
@@ -308,7 +341,7 @@ const platforms = [
                 <li v-for="pt in L.widget.points" :key="pt">{{ pt }}</li>
               </ul>
             </div>
-            <img class="widget-img" src="/landing/widgets.webp" :alt="L.widget.alt" width="400" height="392" loading="lazy">
+            <img class="widget-img" :src="shot('widgets')" :alt="L.widget.alt" width="400" height="564" loading="lazy">
           </div>
         </section>
 
@@ -524,24 +557,52 @@ h2 { font-weight: 820; font-size: clamp(36px, 4.6vw, 56px); letter-spacing: -0.0
 
 .two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 24px; }
 .miss, .summary { padding: 32px; }
+.miss { display: flex; flex-direction: column; }
 .miss-title { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
 .miss-sub { font-size: 16px; color: var(--k-sub); margin: 4px 0 20px; font-weight: 500; }
 .opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 24px; }
-.opt { min-height: 48px; border-radius: 16px; background: var(--k-fill); display: grid; place-items: center; font-size: 15px; font-weight: 700; color: var(--k-ink); }
+.opt, .chip { border: 0; font: inherit; color: var(--k-ink); background: var(--k-fill); cursor: pointer; transition: background-color 0.2s, color 0.2s, transform 0.12s; }
+.opt:active, .chip:active { transform: scale(0.96); }
+.opt { min-height: 48px; border-radius: 16px; display: grid; place-items: center; font-size: 15px; font-weight: 700; }
 .opt.on { background: var(--k-ink); color: #fff; }
+.reason { transition: opacity 0.25s; }
+.reason.dim { opacity: 0.45; }
+.reason.dim:hover, .reason.dim:focus-within { opacity: 1; }
 .reason-label { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
 .reason-label span { color: var(--k-sub); font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { font-size: 15px; font-weight: 650; padding: 10px 16px; border-radius: 999px; background: var(--k-fill); }
-.chip.on { background: var(--k-accent); color: var(--k-ink); }
+.chip { min-height: 44px; font-size: 15px; font-weight: 650; padding: 0 16px; border-radius: 999px; }
+.chip.on { background: var(--k-accent); }
+@media (hover: hover) {
+  .opt:not(.on):hover, .chip:not(.on):hover { background: #dcdfe4; }
+}
+.week { margin-top: auto; padding-top: 28px; }
+.week-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.week-day { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.week-day small { font-size: 12px; font-weight: 650; color: var(--k-sub); white-space: nowrap; }
+.week-day.today small { color: var(--k-ink); }
+.tube { position: relative; width: 100%; height: 56px; border-radius: 14px; background: var(--k-fill); overflow: hidden; display: grid; place-items: center; }
+.tube i { position: absolute; inset: auto 0 0; height: 100%; background: #d76506; transform: scaleY(0); transform-origin: bottom; transition: transform 0.45s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.3s; }
+.tube span { position: relative; font-size: 15px; font-weight: 700; color: var(--k-sub); }
+.done .tube i, .rest .tube i { transform: none; }
+.partial .tube i { transform: scaleY(0.5); }
+.rest .tube i { opacity: 0.3; }
+.today .tube::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2.5px var(--k-ink); }
+.week p { margin: 16px 0 0; min-height: 24px; font-size: 16px; line-height: 1.5; font-weight: 600; color: var(--k-sub); }
 .summary { background: var(--k-ink); color: #fff; display: flex; flex-direction: column; }
 .sum-eyebrow { font-size: 15px; font-weight: 700; color: #a3a7b0; }
-.sum-head { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; margin: 6px 0 22px; }
+.sum-head { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; margin: 6px 0 22px; overflow-wrap: anywhere; }
 .bars { display: flex; flex-direction: column; gap: 16px; flex: 1; }
 .bar-top { display: flex; justify-content: space-between; font-size: 16px; font-weight: 650; margin-bottom: 7px; }
 .bar-count { color: #a3a7b0; font-variant-numeric: tabular-nums; }
 .bar-track { height: 10px; border-radius: 6px; background: #2a2d34; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 6px; background: var(--k-accent); }
+.bar-fill { height: 100%; border-radius: 6px; background: #7a7e88; transition: width 0.45s cubic-bezier(0.3, 0.9, 0.3, 1), background-color 0.3s; }
+.bar:first-child .bar-fill { background: var(--k-accent); }
+.bar.on .bar-count { color: #fff; font-weight: 750; }
+.rank-move { transition: transform 0.45s cubic-bezier(0.3, 0.9, 0.3, 1); }
+.swap-enter-active, .swap-leave-active { transition: opacity 0.15s, transform 0.15s; }
+.swap-enter-from { opacity: 0; transform: translateY(6px); }
+.swap-leave-to { opacity: 0; transform: translateY(-6px); }
 .sum-foot { margin-top: 24px; font-size: 16px; line-height: 1.5; color: #a3a7b0; font-weight: 500; }
 
 .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
@@ -606,5 +667,6 @@ h2 { font-weight: 820; font-size: clamp(36px, 4.6vw, 56px); letter-spacing: -0.0
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-copy, .hero-shot { animation: none; }
+  .tube i, .bar-fill, .rank-move, .reason, .swap-enter-active, .swap-leave-active { transition: none; }
 }
 </style>

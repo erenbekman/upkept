@@ -1,25 +1,49 @@
 <script setup lang="ts">
 import type { Habit } from '~/composables/useHabits'
 
+const db = useDb()
 const habitsRepo = useHabits()
 const syncApi = useSync()
-const { pref } = useTheme()
+const { pref, mono, setMono } = useTheme()
 const { locale, setLocale } = useLocale()
 const reminder = useReminder()
 const plus = usePlus()
 const updater = useUpdater()
 const { show: toast } = useToast()
+const native = useTabBar().enabled
 
 const habits = ref<Habit[]>([])
 const archivedCount = ref(0)
+const today = todayStr()
+const startDate = ref('')
+const counterOn = ref(true)
+const hapticsOn = ref(hapticsEnabled())
 const reminderAt = ref(reminder.time.value ?? DEFAULT_REMINDER)
 
 async function load() {
+  startDate.value = (await db.getMeta('challenge_start_date')) ?? today
+  counterOn.value = (await db.getMeta('day_counter')) !== '0'
   habits.value = await habitsRepo.listActive()
   archivedCount.value = (await habitsRepo.listArchived()).length
 }
 onMounted(load)
 watch(syncApi.dataVersion, load)
+
+async function toggleCounter() {
+  counterOn.value = !counterOn.value
+  haptic()
+  await db.setMeta('day_counter', counterOn.value ? '1' : '0')
+}
+async function saveStart() {
+  if (!startDate.value || startDate.value > today) startDate.value = today
+  await db.setMeta('challenge_start_date', startDate.value)
+  toast(t('settings.startDateSaved'))
+}
+function toggleHaptics() {
+  hapticsOn.value = !hapticsOn.value
+  localStorage.setItem('haptics', hapticsOn.value ? '1' : '0')
+  haptic()
+}
 
 function habitSub(h: Habit) {
   const W = 0b0111110
@@ -114,7 +138,6 @@ async function checkUpdate() {
   if (msg) toast(msg)
 }
 
-const privacyPath = computed(() => (locale.value === 'en' ? '/privacy' : '/gizlilik'))
 const syncValue = computed(() => {
   if (!syncApi.code.value) return ''
   return ['error', 'outdated'].includes(syncApi.status.value) ? t('settings.syncProblem') : t('settings.on')
@@ -126,6 +149,33 @@ const syncValue = computed(() => {
     <div class="k-head"><h1 class="k-large">{{ t('settings.title') }}</h1></div>
 
     <div class="k-stack" style="padding-top:18px;">
+      <section>
+        <h2 class="k-eyebrow">{{ t('settings.todayScreen') }}</h2>
+        <div class="k-group">
+          <div class="k-row tall">
+            <span class="k-row-label">
+              <span>{{ t('settings.challenge') }}</span>
+              <small style="white-space:normal;">{{ counterOn ? t('settings.counterOnFoot') : t('settings.counterOffFoot') }}</small>
+            </span>
+            <button type="button" role="switch" class="k-switch" :class="{ on: counterOn }" :aria-checked="counterOn" :aria-label="t('settings.challenge')" @click="toggleCounter"><span /></button>
+          </div>
+          <div v-if="counterOn" class="k-row">
+            <span>{{ t('settings.startDate') }}</span>
+            <label class="k-pill-input k-date-pill">
+              <span aria-hidden="true">{{ fmtDate(startDate || today) }}</span>
+              <input v-model="startDate" type="date" :max="today" :aria-label="t('settings.startDateLabel')" @change="saveStart" />
+            </label>
+          </div>
+          <div class="k-row tall">
+            <span class="k-row-label">
+              <span>{{ t('settings.mono') }}</span>
+              <small style="white-space:normal;">{{ t(mono ? 'settings.monoOnSub' : 'settings.monoSub') }}</small>
+            </span>
+            <button type="button" role="switch" class="k-switch" :class="{ on: mono }" :aria-checked="mono" :aria-label="t('settings.mono')" @click="setMono(!mono); haptic()"><span /></button>
+          </div>
+        </div>
+      </section>
+
       <section>
         <h2 class="k-eyebrow">{{ t('habits.title') }}</h2>
         <div class="k-group" :class="{ 'k-settling': settling }">
@@ -171,6 +221,10 @@ const syncValue = computed(() => {
               <input v-model="reminderAt" type="time" class="k-pill-input" :aria-label="t('reminder.time')" @change="changeReminderTime" />
             </div>
           </template>
+          <div v-if="native" class="k-row">
+            <span>{{ t('settings.haptics') }}</span>
+            <button type="button" role="switch" class="k-switch" :class="{ on: hapticsOn }" :aria-checked="hapticsOn" :aria-label="t('settings.haptics')" @click="toggleHaptics"><span /></button>
+          </div>
           <div class="k-row">
             <span>{{ t('settings.language') }}</span>
             <div class="k-seg" role="radiogroup" :aria-label="t('settings.language')">
@@ -202,7 +256,7 @@ const syncValue = computed(() => {
           <button v-if="isDesktop()" class="k-row" :disabled="updater.busy.value" @click="checkUpdate">
             <span>{{ updater.busy.value ? t('settings.checking') : t('settings.checkNow') }}</span>
           </button>
-          <NuxtLink :to="privacyPath" class="k-row">
+          <NuxtLink to="/app/settings/privacy" class="k-row">
             <span>{{ t('settings.privacy') }}</span>
             <svg class="k-chev" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5L6.5 7l-5 5.5" /></svg>
           </NuxtLink>

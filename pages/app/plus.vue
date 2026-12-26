@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const plus = usePlus()
 const { show: toast } = useToast()
-const { locale } = useLocale()
 const router = useRouter()
 
 const selected = ref('')
@@ -10,7 +9,6 @@ const loaded = ref(false)
 
 const annual = computed(() => plus.products.value.find(p => p.kind === 'annual') ?? null)
 const lifetime = computed(() => plus.products.value.find(p => p.kind === 'lifetime') ?? null)
-const privacyPath = computed(() => (locale.value === 'en' ? '/privacy' : '/gizlilik'))
 const FEATURES = [
   { title: 'plus.health', sub: 'plus.healthSub', icon: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z' },
   { title: 'plus.summary', sub: 'plus.summarySub', icon: 'M5 19V11M12 19V5M19 19v-6' },
@@ -146,7 +144,7 @@ async function restore() {
         <p class="k-foot">
           <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">{{ t('plus.terms') }}</a>
           ·
-          <NuxtLink :to="privacyPath">{{ t('settings.privacy') }}</NuxtLink>
+          <NuxtLink to="/app/settings/privacy">{{ t('settings.privacy') }}</NuxtLink>
         </p>
       </div>
     </div>

@@ -74,6 +74,12 @@ html.k-app body { background: var(--k-bg); color: var(--k-ink); font-family: var
 .k-foot { margin: 0; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: var(--k-faint); padding: 7px 16px 0; }
 .k-micro { text-align: center; font-size: 13px; font-weight: 500; color: var(--k-faint); line-height: 1.4; padding: 0 24px; margin: 0; }
 .k-stack { display: flex; flex-direction: column; gap: 22px; }
+.k-policy { padding: 18px 16px 20px; }
+.k-policy h2 { margin: 26px 0 8px; font-size: 18px; font-weight: 750; letter-spacing: -0.02em; }
+.k-policy p { margin: 0 0 10px; font-size: 15.5px; line-height: 1.55; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-policy .k-policy-date { font-size: 13px; font-weight: 600; }
+.k-policy b { color: var(--k-ink); }
+.k-policy a { color: var(--k-accent-ink); font-weight: 650; }
 .k-tnum { font-variant-numeric: tabular-nums; }
 
 .k-card { background: var(--k-card); border-radius: 22px; }

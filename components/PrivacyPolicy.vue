@@ -63,7 +63,7 @@ useHead({
   -webkit-font-smoothing: antialiased;
 }
 .pp-wrap {
-  max-width: 760px; margin: 0 auto; padding-block: 26px 80px;
+  max-width: 760px; margin: 0 auto; padding-block: calc(26px + env(safe-area-inset-top)) 80px;
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
 }
 .pp-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 48px; }

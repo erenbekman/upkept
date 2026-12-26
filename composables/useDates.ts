@@ -45,10 +45,6 @@ export function fmtShort(dateStr: string): string {
   return new Date(dateStr + 'T00:00:00').toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long' })
 }
 
-export function fmtSince(dateStr: string): string {
-  return fmtShort(dateStr) + (tList('common.monthSince')[Number(dateStr.slice(5, 7)) - 1] ?? '')
-}
-
 export function fmtDate(dateStr: string): string {
   return new Date(dateStr + 'T00:00:00').toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
 }

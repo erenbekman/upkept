@@ -62,15 +62,25 @@ function label(h: Habit) {
     const r = reasons.value.find(x => x.id === e.reason_tag_id)
     if (r) return r.name
   }
-  if (counting(h) && (!s || s === 'partial')) return fmtProgress(e?.amount, h.goal!, h.unit)
+  if (counting(h) && (!s || s === 'partial' || (s === 'done' && (e?.amount ?? 0) > h.goal!))) return fmtProgress(e?.amount, h.goal!, h.unit)
   return s ? statusMeta(s, h.kind).label : t('status.empty')
 }
 
 async function write(h: Habit, status: EntryStatus | null, extra: { amount?: number | null; reason_tag_id?: number | null; note?: string | null } = {}) {
   haptic()
-  if (!status) await entriesRepo.remove(h.id, date.value)
-  else await entriesRepo.upsert({ habit_id: h.id, date: date.value, status, ...extra })
-  await load()
+  const day = date.value
+  if (!status) {
+    const { [h.id]: _, ...rest } = byHabit.value
+    byHabit.value = rest
+    notes.value[h.id] = ''
+    return entriesRepo.remove(h.id, day)
+  }
+  const explained = status === 'partial' || status === 'missed'
+  const reason_tag_id = explained ? extra.reason_tag_id ?? null : null
+  const note = explained ? extra.note ?? null : null
+  byHabit.value = { ...byHabit.value, [h.id]: { ...byHabit.value[h.id], habit_id: h.id, date: day, status, amount: extra.amount ?? null, reason_tag_id, note } }
+  notes.value[h.id] = note ?? ''
+  return entriesRepo.upsert({ habit_id: h.id, date: day, status, ...extra })
 }
 
 function pick(h: Habit, s: EntryStatus) {
@@ -145,9 +155,10 @@ const optLabel = (h: Habit, s: EntryStatus) => (h.kind === 'quit' && (s === 'don
           <span>{{ unplanned.includes(h) && !statusOf(h) ? t('day.unplanned') : label(h) }}</span>
         </div>
         <div v-if="counting(h)" class="k-opts goal">
-          <button class="soft" style="font-size:20px;" :aria-label="t('editor.less', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) - goalStep(h.goal!))">−</button>
-          <button class="amt k-tnum" :style="statusOf(h) === 'done' ? { background: colorOf(h), color: '#fff' } : undefined" @click="setAmount(h, statusOf(h) === 'done' ? 0 : h.goal!)">{{ fmtAmount(byHabit[h.id]?.amount ?? 0) }}/{{ fmtAmount(h.goal!) }}</button>
-          <button class="soft" style="font-size:20px;" :aria-label="t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) + goalStep(h.goal!))">+</button>
+          <button class="soft" style="font-size:20px;" :aria-label="t('editor.less', { step: fmtAmount(goalStep(h.goal!)) })" @mousedown.prevent @click="setAmount(h, stepAmount(byHabit[h.id]?.amount ?? 0, h.goal!, -1))">−</button>
+          <AmountInput :model-value="byHabit[h.id]?.amount ?? 0" :label="t('editor.amount', { name: h.name })" :suffix="`/ ${fmtAmount(h.goal!)}`" @update:model-value="setAmount(h, $event)" />
+          <button class="soft" style="font-size:20px;" :aria-label="t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })" @mousedown.prevent @click="setAmount(h, stepAmount(byHabit[h.id]?.amount ?? 0, h.goal!, 1))">+</button>
+          <button :class="statusOf(h) === 'done' ? 'on' : 'soft'" :style="statusOf(h) === 'done' ? { background: colorOf(h) } : undefined" :aria-pressed="statusOf(h) === 'done'" :aria-label="`${h.name}: ${statusMeta('done', h.kind).label}`" @click="pick(h, 'done')">✓</button>
           <button :class="statusOf(h) === 'rest' ? 'on' : 'soft'" :style="statusOf(h) === 'rest' ? { background: colorOf(h) } : undefined" :aria-pressed="statusOf(h) === 'rest'" @click="pick(h, 'rest')">{{ t('status.restShort') }}</button>
         </div>
         <div v-else class="k-opts" role="radiogroup" :aria-label="h.name">

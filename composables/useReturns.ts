@@ -1,6 +1,6 @@
 import { shiftDate, todayStr } from './useDates.ts'
 import { plannedOn, type FillEntry, type FillHabit } from './useDayFill.ts'
-import { amountStatus, fmtAmount, goalStep } from './useGoal.ts'
+import { amountStatus, fmtAmount, goalStep, parseAmount } from './useGoal.ts'
 import type { EntryStatus } from './useEntries.ts'
 import { t } from './useI18n.ts'
 
@@ -64,8 +64,8 @@ export function smallEntry(h: SmallHabit): { status: EntryStatus; amount: number
   if (h.kind === 'quit') return { status: 'done', amount: null }
   if (!h.goal) return { status: 'partial', amount: null }
   if (!h.small_step) return { status: amountStatus(h.goal, goalStep(h.goal))!, amount: goalStep(h.goal) }
-  const match = h.small_step.match(/^\s*(\d+(?:[.,]\d+)?)\s*(.*)$/)
-  const amount = match ? Number(match[1].replace(',', '.')) : 0
+  const match = h.small_step.match(/^\s*(\d+(?:[.,]\d+)*)\s*(.*)$/)
+  const amount = match ? parseAmount(match[1]) : null
   const sameUnit = !match?.[2].trim() || match[2].trim().toLowerCase() === (h.unit ?? '').trim().toLowerCase()
   if (!amount || !sameUnit) return { status: 'partial', amount: null }
   return { status: amountStatus(h.goal, amount)!, amount: Math.min(h.goal, amount) }

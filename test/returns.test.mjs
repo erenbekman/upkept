@@ -66,6 +66,7 @@ test('the trend only speaks up when returns got quicker', () => {
 test('a small step reads its amount only in the habit unit', () => {
   const h = { kind: 'build', goal: 20, unit: 'dk', small_step: '5 dk' }
   assert.deepEqual(smallEntry(h), { status: 'partial', amount: 5 })
+  assert.deepEqual(smallEntry({ ...h, goal: 10000, unit: 'adım', small_step: '1.000 adım' }), { status: 'partial', amount: 1000 })
   assert.deepEqual(smallEntry({ ...h, small_step: null }), { status: 'partial', amount: 2 })
   assert.deepEqual(smallEntry({ ...h, unit: 'km', goal: 3 }), { status: 'partial', amount: null })
   assert.deepEqual(smallEntry({ ...h, goal: null }), { status: 'partial', amount: null })

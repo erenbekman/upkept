@@ -145,3 +145,10 @@ Prototip: https://claude.ai/artifact/CsZ9gmphcQVhPwVcujyrQA (özel). 2.1 ile ayn
 ## Sadeleştirme (25 Aralık, 2.1 (20) içinde)
 - Ayarlar kısa bir listeye indi. Alt sayfalar: `/app/settings/appearance`, `/reasons`, `/data` (senkron ve yedek). Ortak kabuk `components/SubPage.vue`.
 - Alışkanlık formu satır satır açılıyor (`components/FormRow.vue`). Renk, küçük adım, günün zamanı ve Apple Sağlık "Diğer seçenekler" altında. Form hem yeni alışkanlıkta hem düzenlemede kullanılıyor.
+
+## 2.2 (21) çalışması: yazılabilir sayılar (28 Aralık)
+- `components/AmountInput.vue`: hedef, Bugün satırı ve gün sayfasındaki sayı yazılabiliyor. Yazılan değer alan dışına dokununca, Enter'da ve bileşen kapanırken kaydedilir. Kayıt `click` anında yapılır; `pointerdown`'da yapılırsa açılan dönüş kartı ekranı kaydırıp dokunuşu boşa düşürüyor.
+- `useGoal.ts`: `parseAmount` (`10.000` ve `2,5` kabul eder), `stepAmount` (hedefin üstünden atlamaz), `stepGoal`. En fazla 999999, iki ondalık.
+- Gün sayfası kaydı önce ekrana yazar; hızlı art arda dokunuşlar kaybolmaz. Hedefi tamamlamak için ✓ düğmesi eklendi.
+- Karşılama ekranında hatırlatma saati seçilebiliyor.
+- Bugün satırı dokunmatik Chrome'da açılır açılmaz kapanıyordu: açan dokunuşun `click`'i yeni çıkan başlığa düşüyordu. `swallowClick` bu ilk `click`'i yutar.

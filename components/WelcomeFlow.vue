@@ -29,6 +29,10 @@ const pickLayers = computed(() => {
   const n = Math.max(3, picked.value.length)
   return picked.value.map(i => ({ id: i, color: colors.value[i], value: 1 / n, faded: false }))
 })
+function setTime(value: string) {
+  const [h, m] = value.split(':').map(Number)
+  if (value) minutes.value = h * 60 + m
+}
 const time = computed(() => `${String(Math.floor(minutes.value / 60)).padStart(2, '0')}:${String(minutes.value % 60).padStart(2, '0')}`)
 
 function toggle(i: number) {
@@ -124,9 +128,9 @@ function own() {
         <h1 style="font-size:30px; padding-top:24px;">{{ t('onboarding.remindTitle') }}</h1>
         <p style="font-size:16px;">{{ t('onboarding.remindText') }}</p>
         <div style="display:flex; align-items:center; gap:14px; padding-top:8px;">
-          <button class="k-round" style="background:var(--k-card);" :aria-label="t('welcome.earlier')" @click="minutes = Math.max(360, minutes - 30)">−</button>
-          <span class="k-tnum" style="font-size:44px; font-weight:850; letter-spacing:-0.03em; min-width:130px;">{{ time }}</span>
-          <button class="k-round" style="background:var(--k-card);" :aria-label="t('welcome.later')" @click="minutes = Math.min(1410, minutes + 30)">+</button>
+          <button class="k-round" style="background:var(--k-card);" :aria-label="t('welcome.earlier')" @click="minutes = (minutes + 1410) % 1440">−</button>
+          <input :value="time" type="time" class="k-time k-tnum" :aria-label="t('reminder.time')" @change="setTime(($event.target as HTMLInputElement).value)" />
+          <button class="k-round" style="background:var(--k-card);" :aria-label="t('welcome.later')" @click="minutes = (minutes + 30) % 1440">+</button>
         </div>
       </div>
       <div class="k-welcome-actions">

@@ -245,7 +245,7 @@ function rowLabel(h: Habit) {
     if (r) return `${words(h, s).label} · ${r.name}`
   }
   if (e?.note && s === 'missed') return `${words(h, s).label} · ${e.note}`
-  if (counting(h) && (!s || s === 'partial')) return fmtProgress(e?.amount, h.goal!, h.unit)
+  if (counting(h) && (!s || s === 'partial' || (s === 'done' && (e?.amount ?? 0) > h.goal!))) return fmtProgress(e?.amount, h.goal!, h.unit)
   if (!s) return t('status.empty')
   return words(h, s).label
 }
@@ -264,7 +264,7 @@ function quickLabel(h: Habit) {
 }
 
 async function quick(h: Habit) {
-  if (stepping(h)) return setAmount(h, (byHabit.value[h.id]?.amount ?? 0) + goalStep(h.goal!))
+  if (stepping(h)) return setAmount(h, stepAmount(byHabit.value[h.id]?.amount ?? 0, h.goal!, 1))
   if (statusOf(h)) {
     openId.value = h.id
     return
@@ -387,11 +387,24 @@ function onMove(e: PointerEvent) {
   if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 10) cancelHold()
 }
 
+function swallowClick() {
+  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation() }
+  const release = () => {
+    clearTimeout(timer)
+    document.removeEventListener('click', stop, true)
+    document.removeEventListener('pointerdown', release, true)
+  }
+  const timer = setTimeout(release, 350)
+  document.addEventListener('click', stop, true)
+  document.addEventListener('pointerdown', release, true)
+}
+
 function onUp(h: Habit) {
   clearTimeout(holdTimer)
   if (!held && holding.value === h.id) {
     learnHint()
     openId.value = h.id
+    swallowClick()
   }
   holding.value = null
   held = false
@@ -536,10 +549,13 @@ async function toggleRestDay() {
               :style="{ background: solid(h) ? 'rgba(255,255,255,0.95)' : 'var(--k-fill)', color: solid(h) ? colorOf(h) : 'var(--k-ink)' }"
             >{{ rowGlyph(h) }}</span>
           </button>
-          <div v-if="openId === h.id && counting(h)" class="k-hopts" role="group" :aria-label="h.name">
-            <button class="big" :aria-label="t('editor.less', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) - goalStep(h.goal!))">−</button>
-            <button :style="{ background: colorOf(h), color: '#fff' }" @click="openId = null">{{ fmtAmount(byHabit[h.id]?.amount ?? 0) }}/{{ fmtAmount(h.goal!) }}</button>
-            <button class="big" :aria-label="t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })" @click="setAmount(h, (byHabit[h.id]?.amount ?? 0) + goalStep(h.goal!))">+</button>
+          <div v-if="openId === h.id && counting(h)" class="k-hopts goal" role="group" :aria-label="h.name">
+            <button class="big" :aria-label="t('editor.less', { step: fmtAmount(goalStep(h.goal!)) })" @mousedown.prevent @click="setAmount(h, stepAmount(byHabit[h.id]?.amount ?? 0, h.goal!, -1))">−</button>
+            <AmountInput
+              :class="{ on: statusOf(h) === 'done' }" :style="statusOf(h) === 'done' ? { background: colorOf(h) } : undefined"
+              :model-value="byHabit[h.id]?.amount ?? 0" :label="t('editor.amount', { name: h.name })" :suffix="`/ ${fmtAmount(h.goal!)}`" @update:model-value="setAmount(h, $event)"
+            />
+            <button class="big" :aria-label="t('editor.more', { step: fmtAmount(goalStep(h.goal!)) })" @mousedown.prevent @click="setAmount(h, stepAmount(byHabit[h.id]?.amount ?? 0, h.goal!, 1))">+</button>
             <button :class="{ on: statusOf(h) === 'rest' }" :style="statusOf(h) === 'rest' ? { background: colorOf(h) } : undefined" :aria-pressed="statusOf(h) === 'rest'" @click="pick(h, 'rest')">{{ t('status.restShort') }}</button>
           </div>
           <div v-else-if="openId === h.id" class="k-hopts" role="group" :aria-label="h.name">

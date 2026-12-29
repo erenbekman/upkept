@@ -64,9 +64,7 @@ function toggleGoal() {
 }
 
 function step(dir: 1 | -1) {
-  const g = d.value.goal
-  const s = g >= 1000 ? 500 : g >= 10 ? 5 : 1
-  set('goal', Math.max(1, g + dir * s))
+  set('goal', stepGoal(d.value.goal, dir))
 }
 
 type RowId = 'kind' | 'days' | 'goal' | 'color' | 'small' | 'group' | 'health'
@@ -117,12 +115,9 @@ const goalValue = computed(() => (d.value.goalOn ? `${fmtAmount(d.value.goal)} $
         </div>
         <template v-if="d.goalOn">
           <div class="k-stepper">
-            <button class="k-round" :aria-label="t('habit.less')" @click="step(-1)">−</button>
-            <span style="display:flex; align-items:baseline; gap:6px;">
-              <span class="k-tnum" style="font-size:40px; font-weight:850; letter-spacing:-0.04em;">{{ fmtAmount(d.goal) }}</span>
-              <span style="font-size:17px; font-weight:600; color:var(--k-sub);">{{ d.unit }}</span>
-            </span>
-            <button class="k-round" :aria-label="t('habit.more')" @click="step(1)">+</button>
+            <button class="k-round" :aria-label="t('habit.less')" @mousedown.prevent @click="step(-1)">−</button>
+            <AmountInput class="large" :model-value="d.goal" :min="0.01" :label="t('habits.goal')" :suffix="d.unit" @update:model-value="set('goal', $event)" />
+            <button class="k-round" :aria-label="t('habit.more')" @mousedown.prevent @click="step(1)">+</button>
           </div>
           <div v-if="!d.healthMetric" class="k-chips" role="radiogroup" :aria-label="t('habits.unit')">
             <button

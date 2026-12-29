@@ -209,6 +209,7 @@ export default {
     micro: 'Missing a day is part of the journey too.',
     less: 'Less by {step}',
     more: 'More by {step}',
+    amount: '{name}: amount',
   },
   settings: {
     syncData: 'Sync and backup',

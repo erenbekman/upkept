@@ -207,6 +207,7 @@ export default {
     micro: 'Kaçırmak da yolculuğun bir parçası.',
     less: '{step} azalt',
     more: '{step} artır',
+    amount: '{name}: miktar',
   },
   settings: {
     syncData: 'Senkron ve yedek',

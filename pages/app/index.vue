@@ -4,6 +4,7 @@ import type { Entry, EntryStatus, ReasonTag } from '~/composables/useEntries'
 import type { ReturnState } from '~/composables/useReturns'
 
 const HINT_KEY = 'row_hint_seen'
+const WEEK_KEY = 'week_review_closed'
 
 const habitsRepo = useHabits()
 const entriesRepo = useEntries()
@@ -84,7 +85,8 @@ function onStepClick(n: number) {
 const chromeHidden = useState('chrome_hidden', () => false)
 const welcoming = computed(() => loaded.value && !habits.value.length)
 const reasonFor = ref<Habit | null>(null)
-watch(() => welcoming.value || !!reasonFor.value, (v) => { chromeHidden.value = v }, { immediate: true })
+const sharing = ref(false)
+watch(() => welcoming.value || !!reasonFor.value || sharing.value, (v) => { chromeHidden.value = v }, { immediate: true })
 onUnmounted(() => { chromeHidden.value = false })
 
 const dayNo = computed(() => (counterOn.value && startDate.value ? challengeDay(startDate.value, day.value) : null))
@@ -154,6 +156,25 @@ const tubes = computed(() => {
   const f = recent.value
   return recentDates.map(d => d === day.value ? fraction.value : f[d] ?? 0).map(v => ({ h: `${Math.round(v * 34)}px`, op: v >= 1 ? 1 : 0.5 }))
 })
+const hour = ref(new Date().getHours())
+const updateHour = () => { hour.value = new Date().getHours() }
+onMounted(() => document.addEventListener('visibilitychange', updateHour))
+onUnmounted(() => document.removeEventListener('visibilitychange', updateHour))
+const closedWeek = ref(localStorage.getItem(WEEK_KEY))
+const review = computed(() => {
+  const start = reviewStart(today, hour.value)
+  return isToday.value && start && closedWeek.value !== start ? weekReview(habits.value, history.value, start, today) : null
+})
+const weekComebacks = computed(() => {
+  const days = review.value?.days
+  return days ? returns.value.list.filter(r => r.date >= days[0].date && r.date <= days[6].date).length : 0
+})
+function closeReview() {
+  const start = review.value?.start
+  if (!start) return
+  closedWeek.value = start
+  localStorage.setItem(WEEK_KEY, start)
+}
 const firstTube = computed(() => fmtShort(shiftDate(today, -29)))
 
 const seams = computed(() => returns.value.list.filter(r => r.date <= day.value).map(r => ({ seed: r.date, gap: r.gap })))
@@ -521,6 +542,8 @@ async function toggleRestDay() {
       <span>{{ t('returns.countText') }}<br>{{ t('returns.countSub') }}</span>
       <svg viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l8 8-8 8" /></svg>
     </NuxtLink>
+    <button v-if="todayReturn" class="k-btn block" style="margin-top:8px;" @click="sharing = true">{{ t('returns.share') }}</button>
+    <WeekCard v-if="review" :review="review" :reasons="reasons" :comebacks="weekComebacks" :current="review.days[6].date === today" @close="closeReview" />
     <div class="k-rows k-glass">
       <template v-for="sec in sections" :key="sec.key">
         <div v-if="sec.title" class="k-rows-label">{{ sec.title }}</div>
@@ -590,6 +613,7 @@ async function toggleRestDay() {
   </div>
 
   <WelcomeFlow v-if="welcoming" @done="load" />
+  <ReturnCard v-if="sharing" @close="sharing = false" />
 
   <template v-if="reasonFor">
     <div class="k-sheet-scrim" @click="reasonFor = null" />

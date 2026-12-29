@@ -21,19 +21,20 @@ const EDGE = 28
 const uid = useId()
 const clipId = `kclip-${uid}`
 
-const fs = computed(() => Math.min(300, Math.floor(345 / (Math.max(1, props.text.length) * 0.6))))
-const H = computed(() => Math.round(fs.value * 0.8))
-const base = computed(() => fs.value * 0.765)
+const size = computed(() => numberSize(props.text.length))
+const fs = computed(() => size.value.fontSize)
+const H = computed(() => size.value.height)
+const base = computed(() => size.value.base)
 const fullH = computed(() => fs.value * 0.725 + 4)
 const traceTop = computed(() => base.value + 3 - Math.min(1, props.trace) * fullH.value)
 const spacing = computed(() => `${(-fs.value * 0.06).toFixed(1)}px`)
 
 const cuts = (s: Seam, index: number) => seamPaths(s, index, Math.max(1, props.text.length), W, H.value, fs.value)
 const scale = computed(() => fs.value / 287)
-const goldWidth = computed(() => Math.max(1.3, 2.6 - props.seams.length * 0.05) * scale.value)
+const goldStroke = computed(() => goldWidth(props.seams.length, fs.value))
 const golds = computed(() => props.seams.map((s, i) => {
   const fresh = props.sealing && i === props.seams.length - 1
-  return { key: s.seed, fresh, width: goldWidth.value * (fresh ? 1.8 : 1), paths: cuts(s, i) }
+  return { key: s.seed, fresh, width: goldStroke.value * (fresh ? 1.8 : 1), paths: cuts(s, i) }
 }))
 const crackPaths = computed(() => (props.crack ? cuts(props.crack, props.seams.length - (props.sealing ? 1 : 0)) : []))
 const crackWidth = computed(() => (props.crack ? 9 + cutCount(props.crack.gap) * 2.5 : 0) * scale.value)
@@ -65,12 +66,13 @@ function build(animated: boolean) {
     const isTop = out.length === 0
     const amp = !animated ? 0 : isTop ? (total > 0.02 && total < 0.985 ? 3.4 : 0.6) : 1.1
     const yb = base.value + 3 - c * fullH.value
-    let d = `M${-EDGE} ${bottom} L${-EDGE} `
+    const points = [`M${-EDGE} ${bottom}`]
     for (let x = -EDGE; x <= W + EDGE; x += 7) {
       const y = yb + slope * (x - W / 2) + Math.sin(x * 0.045 + phase * (isTop ? 1 : 0.6) + i) * amp
-      d += (x === -EDGE ? '' : ` L${x} `) + y.toFixed(1)
+      points.push(`${x} ${y.toFixed(1)}`)
     }
-    out.push({ id: l.id, d: `${d} L${W + EDGE} ${bottom} Z`, color: l.color, opacity: l.faded ? 0.35 : 1 })
+    points.push(`${W + EDGE} ${bottom} Z`)
+    out.push({ id: l.id, d: points.join(' L'), color: l.color, opacity: l.faded ? 0.35 : 1 })
   }
   paths.value = out
 }

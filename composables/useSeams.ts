@@ -13,6 +13,13 @@ function randomFrom(seed: string) {
 
 export const cutCount = (gap: number) => (gap >= 14 ? 3 : gap >= 3 ? 2 : 1)
 
+export function numberSize(chars: number) {
+  const fontSize = Math.min(300, Math.floor(345 / (Math.max(1, chars) * 0.6)))
+  return { fontSize, height: Math.round(fontSize * 0.8), base: fontSize * 0.765 }
+}
+
+export const goldWidth = (seams: number, fontSize: number) => (Math.max(1.3, 2.6 - seams * 0.05) * fontSize) / 287
+
 export function seamPaths(seam: Seam, index: number, chars: number, width: number, height: number, fontSize: number): string[] {
   const random = randomFrom(seam.seed)
   const advance = fontSize * 0.58

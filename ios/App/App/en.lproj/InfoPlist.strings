@@ -1,2 +1,3 @@
 "NSHealthShareUsageDescription" = "Upkept reads your Health data only to complete the habits you link.";
 "NSHealthUpdateUsageDescription" = "Upkept does not write to Health. It only reads data to complete the habits you link.";
+"NSPhotoLibraryAddUsageDescription" = "Upkept saves the card you share to your photos when you choose Save Image.";

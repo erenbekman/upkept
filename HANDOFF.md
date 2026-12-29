@@ -159,3 +159,15 @@ Prototip: https://claude.ai/artifact/CsZ9gmphcQVhPwVcujyrQA (özel). 2.1 ile ayn
 - Uygulama widget'a bugünden önceki dönüşleri ve ara uzunluğunu yollar (`returnsBefore`). Sonraki günleri widget kendi hesaplar, uygulama açılmasa da çatlak çıkar.
 - Tekil metinler: `t()` çağrısında `n` 1 ise ve dilde `<anahtar>One` varsa o kullanılır.
 - 29 Aralık tarihli `Upkept 2.2 (21).xcarchive` bu değişiklikleri içermiyor, yükleme.
+
+## Dönüş kartı (29 Aralık)
+- `ReturnCard.vue` kartı gösterir, `useReturnCard.ts` 1080x1920 PNG çizer. Paylaşım `navigator.share` ile yapılır; desteklemeyen tarayıcıda dosya iner. Native eklenti yok.
+- Kartta alışkanlık adı yok. Rakam o günkü yüzdeyi değil, etkin alışkanlıkların renklerini eşit bantlarla gösterir. Gün sayacı kapalıysa rakam dönüş sayısıdır.
+- Save Image için `Info.plist` ve `InfoPlist.strings` içinde `NSPhotoLibraryAddUsageDescription` var; silinirse uygulama kaydederken kapanır.
+- Rakam ölçüsü ve altın kalınlığı `useSeams.ts` içinde (`numberSize`, `goldWidth`), `FillNumber.vue` ile ortak.
+- Simülatörde bir kez WebKit süreci dönüş animasyonu sırasında çöktü (JavaScriptCore, `setAttribute`) ve ekran beyaz kaldı. Dalga yolu artık `join` ile kuruluyor; sonraki dönüşlerde tekrarlanmadı. Gerçek iPhone'da izle.
+
+## Haftaya bakış (29 Aralık)
+- `WeekCard.vue` Bugün ekranında pazar 18:00'den pazartesi gece yarısına kadar çıkar; kapatılınca o hafta bir daha çıkmaz (`week_review_closed`). Hesap `useWeek.ts` içinde. Ücretsiz.
+- Hiç kayıt yoksa ya da haftada 3'ten az planlı gün varsa çıkmaz. Zor gün, yalnızca tek ve belirgin bir gün varsa yazılır.
+- Akşam hatırlatması 18:00 ve sonrasındaysa pazar günü metni haftaya bakmayı da söyler.

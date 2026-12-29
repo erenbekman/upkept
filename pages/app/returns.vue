@@ -6,6 +6,7 @@ const repo = useReturns()
 const today = todayStr()
 const list = ref<Comeback[]>([])
 const loaded = ref(false)
+const sharing = ref(false)
 
 async function load() {
   list.value = (await repo.read()).list
@@ -47,6 +48,7 @@ function back() {
         <h1 class="k-large">{{ t('returns.count', { n: list.length }) }}</h1>
         <p style="margin:8px 0 0; font-size:15.5px; font-weight:500; line-height:1.4; color:var(--k-sub);">{{ summary }}</p>
       </div>
+      <button class="k-btn primary block" @click="sharing = true">{{ t('returns.share') }}</button>
       <ul class="k-log">
         <li v-for="r in recent" :key="r.date">
           <span>{{ dateOf(r.date) }}</span>
@@ -60,4 +62,5 @@ function back() {
       <span>{{ t('returns.emptyText') }}</span>
     </div>
   </div>
+  <ReturnCard v-if="sharing" @close="sharing = false" />
 </template>

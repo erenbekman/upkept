@@ -80,6 +80,7 @@ export function useReminder() {
     const active = list.filter(h => scheduledOn(h.days, today) && status[h.id] !== 'rest')
     const dayDone = active.length === 0 || active.every(h => status[h.id] === 'done')
     const windowDays = Math.max(1, Math.min(7, Math.floor(MAX_PENDING / (timed.length + 1))))
+    const weekStarted = (await entries.getRange(shiftDate(today, -6), today)).some(e => e.status === 'done' || e.status === 'partial')
     const now = Date.now()
     const start = new Date()
     const notifications = []
@@ -93,11 +94,12 @@ export function useReminder() {
         const when = at(day, time.value)
         const focus = list.find(h => h.kind !== 'quit' && scheduledOn(h.days, date) && !(d === 0 && status[h.id]))
         const nudge = !focus ? null : d === 0 && gap ? 'returns.push' : d > 1 ? 'returns.pushLater' : null
+        const weekly = weekStarted && weekdayOf(date) === 0 && when.getHours() >= REVIEW_HOUR
         if (when.getTime() > now) {
           notifications.push({
             id: 1 + d,
             title: t('reminder.title'),
-            body: nudge ? t(nudge, { name: focus!.name, small: smallLabel(focus!) }) : t('reminder.body'),
+            body: nudge ? t(nudge, { name: focus!.name, small: smallLabel(focus!) }) : t(weekly ? 'reminder.weekBody' : 'reminder.body'),
             ...(nudge ? { actionTypeId: REMIND_TYPE, extra: { habitId: focus!.id, date } } : {}),
             schedule: { at: when, allowWhileIdle: true },
           })

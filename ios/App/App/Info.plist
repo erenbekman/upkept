@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Upkept saves the card you share to your photos when you choose Save Image.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Upkept reads your Health data only to complete the habits you link.</string>
 	<key>NSHealthUpdateUsageDescription</key>

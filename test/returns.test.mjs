@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mergeReturns, returnTrend, scanReturns, smallEntry } from '../composables/useReturns.ts'
+import { mergeReturns, returnsBefore, returnTrend, scanReturns, smallEntry } from '../composables/useReturns.ts'
 import { cutCount, seamPaths } from '../composables/useSeams.ts'
 
 const habit = (id, extra = {}) => ({ id, color: null, days: null, goal: null, kind: 'build', created_at: '2026-01-01', ...extra })
@@ -79,4 +79,11 @@ test('a seam keeps its shape and grows with the gap', () => {
   assert.deepEqual([1, 3, 14].map(cutCount), [1, 2, 3])
   assert.deepEqual(draw(14).slice(0, 1), draw(1))
   assert.ok(draw(14).every(d => !d.includes('NaN')))
+})
+
+test('the widget gets the break as it stood before today', () => {
+  const back = scanReturns([habit(1)], [entry(1), entry(3), entry(7)], '2026-07-07')
+  assert.deepEqual(returnsBefore(back, '2026-07-07'), { returns: [{ date: '2026-07-03', gap: 1 }], gap: 3 })
+  const away = scanReturns([habit(1)], [entry(1), entry(3)], '2026-07-07')
+  assert.deepEqual(returnsBefore(away, '2026-07-07'), { returns: [{ date: '2026-07-03', gap: 1 }], gap: 3 })
 })

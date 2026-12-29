@@ -16,7 +16,8 @@ if (typeof window !== 'undefined') document.documentElement.lang = locale.value
 const lookup = (dict: object, key: string): any => key.split('.').reduce<any>((o, k) => o?.[k], dict)
 
 export function t(key: string, params?: Record<string, string | number>): string {
-  const v: string = lookup(DICTS[locale.value], key) ?? lookup(tr, key) ?? key
+  const single = params?.n === 1 ? lookup(DICTS[locale.value], `${key}One`) : undefined
+  const v: string = single ?? lookup(DICTS[locale.value], key) ?? lookup(tr, key) ?? key
   return params ? v.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? '')) : v
 }
 

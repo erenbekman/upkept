@@ -32,14 +32,13 @@ struct Snapshot: Decodable {
         let name: String
         let icon: String?
         let color: String
-        let streak: Int
         let log: [String: String]
         var days: Int? = nil
         var goal: Double? = nil
         var amount: Double? = nil
 
-        init(name: String, icon: String?, color: String, streak: Int, log: [String: String]) {
-            self.name = name; self.icon = icon; self.color = color; self.streak = streak; self.log = log
+        init(name: String, icon: String?, color: String, log: [String: String]) {
+            self.name = name; self.icon = icon; self.color = color; self.log = log
         }
 
         init(from decoder: Decoder) throws {
@@ -48,14 +47,17 @@ struct Snapshot: Decodable {
             name = try c.decode(String.self, forKey: .name)
             icon = try c.decodeIfPresent(String.self, forKey: .icon)
             color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#6d6fae"
-            streak = try c.decodeIfPresent(Int.self, forKey: .streak) ?? 0
             log = try c.decodeIfPresent([String: String].self, forKey: .log) ?? [:]
             days = try c.decodeIfPresent(Int.self, forKey: .days)
             goal = try c.decodeIfPresent(Double.self, forKey: .goal)
             amount = try c.decodeIfPresent(Double.self, forKey: .amount)
         }
 
-        private enum CodingKeys: String, CodingKey { case id, name, icon, color, streak, log, days, goal, amount }
+        private enum CodingKeys: String, CodingKey { case id, name, icon, color, log, days, goal, amount }
+    }
+    struct Comeback: Decodable {
+        let date: String
+        let gap: Int
     }
     struct Labels: Decodable {
         let today: String
@@ -67,6 +69,9 @@ struct Snapshot: Decodable {
         var day = "GÜN"
         var left = "{n} kaldı"
         var full = "%{n} dolu"
+        var broken = "Küçük bir adım yeter"
+        var returned = "{n} kez geri döndün"
+        var returnedOne = "1 kez geri döndün"
 
         init(today: String, dayN: String, done: String, allDone: String, empty: String, weekdays: [String]) {
             self.today = today; self.dayN = dayN; self.done = done; self.allDone = allDone; self.empty = empty; self.weekdays = weekdays
@@ -83,9 +88,12 @@ struct Snapshot: Decodable {
             day = try c.decodeIfPresent(String.self, forKey: .day) ?? day
             left = try c.decodeIfPresent(String.self, forKey: .left) ?? left
             full = try c.decodeIfPresent(String.self, forKey: .full) ?? full
+            broken = try c.decodeIfPresent(String.self, forKey: .broken) ?? broken
+            returned = try c.decodeIfPresent(String.self, forKey: .returned) ?? returned
+            returnedOne = try c.decodeIfPresent(String.self, forKey: .returnedOne) ?? returnedOne
         }
 
-        private enum CodingKeys: String, CodingKey { case today, dayN, done, allDone, empty, weekdays, day, left, full }
+        private enum CodingKeys: String, CodingKey { case today, dayN, done, allDone, empty, weekdays, day, left, full, broken, returned, returnedOne }
     }
     let date: String
     let locale: String
@@ -93,6 +101,9 @@ struct Snapshot: Decodable {
     var accent = "#ff5a36"
     var mono = false
     let dayNo: Int?
+    var returns: [Comeback] = []
+    var gap = 0
+    var started = false
     let habits: [Habit]
     let labels: Labels
 
@@ -108,11 +119,14 @@ struct Snapshot: Decodable {
         accent = try c.decodeIfPresent(String.self, forKey: .accent) ?? accent
         mono = try c.decodeIfPresent(Bool.self, forKey: .mono) ?? false
         dayNo = try c.decodeIfPresent(Int.self, forKey: .dayNo)
+        returns = try c.decodeIfPresent([Comeback].self, forKey: .returns) ?? []
+        gap = try c.decodeIfPresent(Int.self, forKey: .gap) ?? 0
+        started = try c.decodeIfPresent(Bool.self, forKey: .started) ?? false
         habits = try c.decodeIfPresent([Habit].self, forKey: .habits) ?? []
         labels = try c.decode(Labels.self, forKey: .labels)
     }
 
-    private enum CodingKeys: String, CodingKey { case date, locale, palette, accent, mono, dayNo, habits, labels }
+    private enum CodingKeys: String, CodingKey { case date, locale, palette, accent, mono, dayNo, returns, gap, started, habits, labels }
 
     static func load() -> Snapshot? {
         guard let json = UserDefaults(suiteName: appGroup)?.string(forKey: "snapshot"),
@@ -197,6 +211,28 @@ struct Day {
     var fullLabel: String { snap.labels.full.replacingOccurrences(of: "{n}", with: "\(percent)") }
     var leftLabel: String { snap.labels.left.replacingOccurrences(of: "{n}", with: "\(left)") }
 
+    var marks: Marks {
+        var seams = snap.returns.map { Seam(seed: $0.date, gap: $0.gap) }
+        var gap = snap.gap
+        var started = snap.started
+        var d = dayFormatter.date(from: snap.date) ?? today
+        while key(d) <= todayKey {
+            let day = d
+            if habits.contains(where: { ["done", "partial"].contains(status($0, day)) }) {
+                if gap > 0 { seams.append(Seam(seed: key(day), gap: gap)) }
+                gap = 0
+                started = true
+            } else if started, key(day) < todayKey {
+                let due = habits.filter { planned($0, day) }
+                if !due.isEmpty, !due.contains(where: { status($0, day) == "rest" }) { gap += 1 }
+            }
+            d = add(1, to: d)
+        }
+        return Marks(seams: seams, crack: gap > 0 ? Seam(seed: todayKey, gap: gap) : nil)
+    }
+
+    func returnedLabel(_ n: Int) -> String { n == 1 ? snap.labels.returnedOne : snap.labels.returned.replacingOccurrences(of: "{n}", with: "\(n)") }
+
     func layers(_ p: Palette) -> [FillLayer] {
         let list = plannedToday
         guard !list.isEmpty else { return [] }
@@ -247,7 +283,6 @@ enum HabitStore {
         let off = (h["days"] as? Int).map { $0 & bit == 0 } ?? false
         log[date] = done ? "done" : off ? "rest" : nil
         h["log"] = log
-        h["streak"] = max(0, (h["streak"] as? Int ?? 0) + (done ? 1 : -1))
         habits[i] = h
         snap["habits"] = habits
         save(snap, "snapshot")
@@ -313,8 +348,11 @@ struct Palette {
     let muted: Color
     let track: Color
     let accent: Color
-    let streak: Color
+    let gold: Color
     var dots: [Color] = []
+
+    private static let goldOnLight = "#d39a12"
+    private static let goldOnDark = "#f3b93f"
 
     static func resolve(_ theme: WidgetTheme, _ scheme: ColorScheme, app: String) -> Palette {
         switch theme {
@@ -332,33 +370,33 @@ struct Palette {
         }
     }
 
-    private static func make(_ bg: String, _ ink: String, _ muted: Double, _ track: String, _ dots: [String], streak: String? = nil) -> Palette {
+    private static func make(_ bg: String, _ ink: String, _ muted: Double, _ track: String, _ dots: [String], gold: String = goldOnLight) -> Palette {
         let inkC = Color(hex: ink)
         return Palette(bg: Color(hex: bg), ink: inkC, muted: inkC.opacity(muted), track: Color(hex: track),
-                       accent: Color(hex: dots[0]), streak: Color(hex: streak ?? dots[0]), dots: dots.map { Color(hex: $0) })
+                       accent: Color(hex: dots[0]), gold: Color(hex: gold), dots: dots.map { Color(hex: $0) })
     }
 
     static let light = Palette(bg: Color(hex: "#ffffff"), ink: Color(hex: "#111114"), muted: Color(hex: "#62656e"),
-                               track: Color(hex: "#e3e5ea"), accent: Color(hex: "#ff5a36"), streak: Color(hex: "#ff5a36"))
+                               track: Color(hex: "#e3e5ea"), accent: Color(hex: "#ff5a36"), gold: Color(hex: goldOnLight))
     static let dark = Palette(bg: Color(hex: "#1b1d22"), ink: Color(hex: "#f4f5f7"), muted: Color(hex: "#a3a7b0"),
-                              track: Color(hex: "#2e3138"), accent: Color(hex: "#ff5a36"), streak: Color(hex: "#ff5a36"))
+                              track: Color(hex: "#2e3138"), accent: Color(hex: "#ff5a36"), gold: Color(hex: goldOnDark))
 
     func with(accent hex: String, _ scheme: ColorScheme) -> Palette {
         guard dots.isEmpty, bg != .clear else { return self }
         var p = self
         let c = hex.lowercased() == "#111114" && scheme == .dark ? Color(hex: "#f4f5f7") : Color(hex: hex)
-        p = Palette(bg: bg, ink: ink, muted: muted, track: track, accent: c, streak: c, dots: dots)
+        p = Palette(bg: bg, ink: ink, muted: muted, track: track, accent: c, gold: gold, dots: dots)
         return p
     }
     static let purple = Palette(bg: Color(hex: "#6d6fae"), ink: .white, muted: .white.opacity(0.75),
-                                track: .white.opacity(0.18), accent: .white, streak: .white, dots: [.white])
+                                track: .white.opacity(0.18), accent: .white, gold: Color(hex: goldOnDark), dots: [.white])
     static let mono = Palette(bg: .clear, ink: .primary, muted: .primary.opacity(0.62), track: .primary.opacity(0.16),
-                              accent: .primary, streak: .primary, dots: [.primary])
+                              accent: .primary, gold: .primary, dots: [.primary])
     static let pastel = make("#e9faf9", "#1c1b19", 0.68, "#c9ecec", ["#ca6d6e", "#3a9da0"])
     static let bordo = make("#fff9f2", "#2b1015", 0.68, "#f3e6d5", ["#800020", "#d45060"])
-    static let night = make("#010736", "#fcf1d0", 0.7, "#16224a", ["#fcf1d0", "#7997d6"])
+    static let night = make("#010736", "#fcf1d0", 0.7, "#16224a", ["#fcf1d0", "#7997d6"], gold: goldOnDark)
     static let garden = make("#fff9d6", "#2a3320", 0.68, "#ffe2e2", ["#789053", "#b66f71"])
-    static let forest = make("#123f36", "#e8dcc4", 0.72, "#1e5246", ["#e8dcc4", "#c49a45"])
+    static let forest = make("#123f36", "#e8dcc4", 0.72, "#1e5246", ["#e8dcc4", "#c49a45"], gold: goldOnDark)
 
     func habit(_ h: Snapshot.Habit, _ i: Int) -> Color { dots.isEmpty ? Color(hex: h.color) : dots[i % dots.count] }
 }
@@ -432,7 +470,7 @@ struct TodayCheck: View {
         if status == "done" {
             ZStack {
                 Circle().fill(color).widgetAccentable()
-                BrandMark().padding(3.5).foregroundStyle(.black).blendMode(.destinationOut)
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(.black).blendMode(.destinationOut)
             }
             .compositingGroup()
         } else {
@@ -482,21 +520,110 @@ struct FillLayer {
     let value: Double
 }
 
+struct Seam {
+    let seed: String
+    let gap: Int
+
+    var cuts: Int { gap >= 14 ? 3 : gap >= 3 ? 2 : 1 }
+}
+
+struct Marks {
+    var seams: [Seam] = []
+    var crack: Seam? = nil
+}
+
+struct SeededRandom {
+    private var state: UInt32 = 2166136261
+
+    init(_ seed: String) {
+        for c in seed.utf16 { state = (state ^ UInt32(c)) &* 16777619 }
+    }
+
+    mutating func next() -> Double {
+        state = state &+ 0x6d2b79f5
+        var x = (state ^ (state >> 15)) &* (1 | state)
+        x = (x &+ ((x ^ (x >> 7)) &* (61 | x))) ^ x
+        return Double(x ^ (x >> 14)) / 4294967296
+    }
+}
+
+func seamLines(_ seam: Seam, index: Int, chars: Int, width: Double, fontSize: Double) -> [[CGPoint]] {
+    var random = SeededRandom(seam.seed)
+    let count = Double(chars)
+    let height = fontSize * 0.8
+    let advance = fontSize * 0.58
+    let spread = (Double(index) * 0.618034 + 0.12).truncatingRemainder(dividingBy: 1) * count
+    let start = Int(spread)
+    let offset = (spread - Double(start) - 0.5) * advance * 0.6
+
+    func center(_ digit: Int) -> Double { width / 2 + (Double(digit % chars) - (count - 1) / 2) * advance }
+
+    func line(_ from: CGPoint, _ to: CGPoint, _ steps: Int, _ jag: Double) -> [CGPoint] {
+        let dx = to.x - from.x, dy = to.y - from.y
+        let length = (dx * dx + dy * dy).squareRoot()
+        var side: Double = random.next() < 0.5 ? 1 : -1
+        return (0...steps).map { i in
+            let at = i == 0 || i == steps ? Double(i) / Double(steps) : (Double(i) + (random.next() - 0.5) * 0.7) / Double(steps)
+            let off = side * jag * (0.25 + random.next() * 0.75)
+            if random.next() < 0.8 { side = -side }
+            return CGPoint(x: from.x + dx * at - dy / length * off, y: from.y + dy * at + dx / length * off)
+        }
+    }
+
+    func down(_ digit: Int) -> [CGPoint] {
+        let x = center(digit) + offset
+        let lean = (random.next() - 0.5) * advance * 0.9
+        return line(CGPoint(x: x - lean, y: -8), CGPoint(x: x + lean, y: height + 8), 6, advance * 0.1)
+    }
+
+    func across(_ digit: Int) -> [CGPoint] {
+        let y = height * (0.2 + (Double(index) * 0.7548777 + 0.3).truncatingRemainder(dividingBy: 1) * 0.6)
+        let lean = (random.next() - 0.5) * height * 0.5
+        return line(CGPoint(x: center(digit) - advance * 0.62, y: y - lean), CGPoint(x: center(digit) + advance * 0.62, y: y + lean), 5, height * 0.06)
+    }
+
+    let first = index % 3 == 2 ? across(start) : down(start)
+    let second = index % 3 == 2 ? down(start) : across(start)
+    return Array([first, second, down(start + 1)].prefix(seam.cuts))
+}
+
+struct SeamShape: Shape {
+    let seam: Seam
+    let index: Int
+    let chars: Int
+
+    static func fontSize(_ height: CGFloat) -> CGFloat { height / 1.193 }
+
+    func path(in rect: CGRect) -> Path {
+        let size = Self.fontSize(rect.height)
+        var path = Path()
+        for line in seamLines(seam, index: index, chars: chars, width: rect.width, fontSize: size) { path.addLines(line) }
+        return path.offsetBy(dx: 0, dy: size * 0.202)
+    }
+}
+
 struct FillDigits: View {
     let text: String
     let layers: [FillLayer]
     let empty: Color
     let size: CGFloat
+    var marks = Marks()
+    var gold: Color = .clear
+    var rim: Color = .clear
 
-    private var glyph: Text {
-        Text(text).font(.system(size: size, weight: .black)).kerning(-size * 0.06)
+    private var glyph: some View {
+        Text(text).font(.system(size: size, weight: .black)).kerning(-size * 0.06).lineLimit(1).minimumScaleFactor(0.4)
     }
+
+    private func shape(_ seam: Seam, _ index: Int) -> SeamShape { SeamShape(seam: seam, index: index, chars: max(1, text.count)) }
+
+    private func stroke(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineJoin: .round) }
+
+    private var recentSeams: [(offset: Int, element: Seam)] { Array(Array(marks.seams.enumerated()).suffix(12)) }
 
     var body: some View {
         glyph
             .foregroundStyle(empty)
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
             .overlay {
                 GeometryReader { geo in
                     let h = geo.size.height
@@ -510,8 +637,24 @@ struct FillDigits: View {
                     }
                     .widgetAccentable()
                 }
-                .mask(glyph.lineLimit(1).minimumScaleFactor(0.4))
+                .mask(glyph)
             }
+            .overlay {
+                GeometryReader { geo in
+                    let scale = SeamShape.fontSize(geo.size.height) / 287
+                    if let crack = marks.crack {
+                        let width = (9 + CGFloat(crack.cuts) * 2.5) * scale * 1.2
+                        shape(crack, marks.seams.count).stroke(rim, style: stroke(width + 1.6)).mask(glyph)
+                        shape(crack, marks.seams.count).stroke(.black, style: stroke(width)).blendMode(.destinationOut)
+                    }
+                    let width = max(1.3, (2.6 - CGFloat(marks.seams.count) * 0.05) * scale)
+                    ForEach(recentSeams, id: \.offset) { i, seam in
+                        shape(seam, i).stroke(.black, style: stroke(width + 1.2)).blendMode(.destinationOut)
+                        shape(seam, i).stroke(gold, style: stroke(width)).mask(glyph)
+                    }
+                }
+            }
+            .compositingGroup()
     }
 }
 
@@ -520,6 +663,7 @@ struct SmallView: View {
     let p: Palette
 
     var body: some View {
+        let marks = day.marks
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(day.dayNo == nil ? day.snap.labels.today.uppercased() : day.snap.labels.day)
@@ -529,11 +673,12 @@ struct SmallView: View {
                     .foregroundStyle(p.accent).widgetAccentable()
             }
             Spacer(minLength: 0)
-            FillDigits(text: day.number, layers: day.layers(p), empty: p.track, size: day.number.count > 2 ? 64 : 92)
+            FillDigits(text: day.number, layers: day.layers(p), empty: p.track, size: day.number.count > 2 ? 64 : 92,
+                       marks: marks, gold: p.gold, rim: p.ink.opacity(0.3))
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
-            Text(day.habits.isEmpty ? day.snap.labels.empty : "\(day.doneToday)/\(day.plannedToday.count) · \(day.leftLabel)")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(p.muted).lineLimit(1)
+            Text(day.habits.isEmpty ? day.snap.labels.empty : marks.crack != nil ? day.snap.labels.broken : "\(day.doneToday)/\(day.plannedToday.count) · \(day.leftLabel)")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(p.muted).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 }
@@ -548,7 +693,8 @@ struct MediumView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(day.title.uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(p.muted).lineLimit(1)
                 Spacer(minLength: 0)
-                FillDigits(text: day.number, layers: day.layers(p), empty: p.track, size: day.number.count > 2 ? 62 : 90)
+                FillDigits(text: day.number, layers: day.layers(p), empty: p.track, size: day.number.count > 2 ? 62 : 90,
+                           marks: day.marks, gold: p.gold, rim: p.ink.opacity(0.3))
                 Spacer(minLength: 0)
                 Text(day.fullLabel).font(.system(size: 12, weight: .bold)).monospacedDigit()
                     .foregroundStyle(p.accent).widgetAccentable()
@@ -595,15 +741,25 @@ struct LargeView: View {
         let first = cal.date(from: cal.dateComponents([.year, .month], from: day.today))!
         let count = cal.range(of: .day, in: .month, for: day.today)!.count
         let rows = Array(day.habits.prefix(6))
+        let marks = day.marks
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(day.monthTitle).font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(p.ink)
                 Spacer(minLength: 4)
                 Text(day.title).font(.system(size: 13, weight: .bold)).foregroundStyle(p.muted)
             }
-            Text(day.summary).font(.system(size: 12, weight: .semibold)).foregroundStyle(day.allDone ? p.accent : p.muted)
-                .padding(.top, 2)
-                .padding(.bottom, 18)
+            HStack(spacing: 5) {
+                Text(marks.crack != nil && !rows.isEmpty ? day.snap.labels.broken : day.summary).foregroundStyle(day.allDone ? p.accent : p.muted)
+                Spacer(minLength: 4)
+                if !marks.seams.isEmpty {
+                    Capsule().fill(p.gold).frame(width: 12, height: 3)
+                    Text(day.returnedLabel(marks.seams.count)).foregroundStyle(p.muted)
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .lineLimit(1)
+            .padding(.top, 2)
+            .padding(.bottom, 18)
             if rows.isEmpty {
                 Text(day.snap.labels.empty).font(.footnote.weight(.semibold)).foregroundStyle(p.muted)
             }
@@ -615,7 +771,6 @@ struct LargeView: View {
                                 Circle().fill(p.habit(h, i)).frame(width: 7, height: 7)
                                 Text(h.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(p.ink).lineLimit(1)
                                 Spacer(minLength: 4)
-                                Streak(n: h.streak, p: p)
                                 TodayCheck(status: day.status(h, day.today), color: p.habit(h, i), p: p)
                                     .frame(width: 18, height: 18)
                             }
@@ -634,38 +789,6 @@ struct LargeView: View {
                 }
             }
             Spacer(minLength: 0)
-        }
-    }
-}
-
-struct BrandMark: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let k = min(size.width, size.height) / 60
-            var arc = Path()
-            arc.addArc(center: CGPoint(x: 30 * k, y: 30 * k), radius: 19 * k,
-                       startAngle: .degrees(-25.2), endAngle: .degrees(11.9), clockwise: true)
-            ctx.stroke(arc, with: .foreground, style: StrokeStyle(lineWidth: 6.5 * k, lineCap: .round))
-            let r = 4.6 * k
-            ctx.fill(Path(ellipseIn: CGRect(x: 47 * k - r, y: 14 * k - r, width: r * 2, height: r * 2)), with: .foreground)
-        }
-        .aspectRatio(1, contentMode: .fit)
-    }
-}
-
-struct Streak: View {
-    let n: Int
-    let p: Palette
-
-    var body: some View {
-        if n > 0 {
-            HStack(spacing: 2) {
-                Image(systemName: "flame.fill").font(.system(size: 9, weight: .bold))
-                Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).monospacedDigit()
-            }
-            .foregroundStyle(p.streak)
-        } else {
-            Text("–").font(.system(size: 11, weight: .bold)).foregroundStyle(p.muted.opacity(0.6))
         }
     }
 }
@@ -756,14 +879,17 @@ extension Snapshot {
             }
             return out
         }
-        return Snapshot(
+        var snap = Snapshot(
             date: key(.now), locale: "tr-TR", dayNo: 70,
             habits: [
-                Habit(name: "Su içmek", icon: "💧", color: "#06999a", streak: 9, log: log("dddpdddddddmdddddddpddddddddddddd")),
-                Habit(name: "Yürüyüş", icon: "🚶", color: "#349d62", streak: 3, log: log("ddpdmddddpdddnddmdddpdmdddndd")),
-                Habit(name: "Kitap okumak", icon: "📖", color: "#8c74cc", streak: 0, log: log("dpdmddpdnddpdmddpddnpddmdddn")),
+                Habit(name: "Su içmek", icon: "💧", color: "#06999a", log: log("dddpdddddddmdddddddpddddddddddddd")),
+                Habit(name: "Yürüyüş", icon: "🚶", color: "#349d62", log: log("ddpdmddddpdddnddmdddpdmdddndd")),
+                Habit(name: "Kitap okumak", icon: "📖", color: "#8c74cc", log: log("dpdmddpdnddpdmddpddnpddmdddn")),
             ],
             labels: empty.labels
         )
+        snap.returns = [Comeback(date: "2026-07-20", gap: 2), Comeback(date: "2026-08-30", gap: 4)]
+        snap.started = true
+        return snap
     }
 }

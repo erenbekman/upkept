@@ -52,6 +52,13 @@ export function mergeReturns(stored: Comeback[] | null, scanned: Comeback[], ent
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
+export function returnsBefore(state: Pick<ReturnState, 'list' | 'gap'>, date: string): { returns: { date: string; gap: number }[]; gap: number } {
+  return {
+    returns: state.list.filter(r => r.date < date).map(r => ({ date: r.date, gap: r.gap })),
+    gap: state.list.find(r => r.date === date)?.gap ?? state.gap,
+  }
+}
+
 export function returnTrend(list: Pick<Comeback, 'gap'>[]): { before: number; now: number } | null {
   if (list.length < TREND_SIZE * 2) return null
   const mean = (part: Pick<Comeback, 'gap'>[]) => part.reduce((a, r) => a + r.gap, 0) / part.length

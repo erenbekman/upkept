@@ -18,19 +18,20 @@ export function useWidget() {
   const habits = useHabits()
   const entries = useEntries()
   const db = useDb()
+  const returns = useReturns()
   const enabled = Capacitor.getPlatform() === 'ios'
 
   async function refresh() {
     if (!enabled) return
     const date = todayStr()
     const from = shiftDate(date, -41)
-    const [list, history, start, counter] = await Promise.all([
+    const [list, history, start, counter, back] = await Promise.all([
       habits.listActive(),
       entries.getRange('2000-01-01', date),
       db.getMeta('challenge_start_date'),
       db.getMeta('day_counter'),
+      returns.read(),
     ])
-    const streaks = currentStreaks(list, history, date)
     const logs = new Map<number, Record<string, string>>()
     for (const e of history) {
       if (e.date < from) continue
@@ -45,13 +46,14 @@ export function useWidget() {
       accent: ACCENTS.find(a => a.id === readAccent())!.hex,
       mono: localStorage.getItem('mono_fill') === '1',
       dayNo: start && counter !== '0' ? challengeDay(start, date) : null,
-      habits: list.map((h, i) => ({
+      ...returnsBefore(back, date),
+      started: history.some(e => e.status === 'done' || e.status === 'partial'),
+      habits: list.map(h => ({
         id: h.id,
         days: h.days,
         name: h.name,
         icon: h.icon,
         color: h.color ?? '#6d6fae',
-        streak: streaks[i].days,
         goal: h.kind === 'quit' ? null : h.goal,
         amount: history.find(e => e.habit_id === h.id && e.date === date)?.amount ?? null,
         log: withOffDays(h.days, from, date, logs.get(h.id) ?? {}),
@@ -65,6 +67,9 @@ export function useWidget() {
         day: t('widget.day'),
         left: t('widget.left'),
         full: t('widget.full'),
+        broken: t('widget.broken'),
+        returned: t('returns.count'),
+        returnedOne: t('returns.count', { n: 1 }),
         weekdays,
       },
     }

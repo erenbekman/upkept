@@ -152,3 +152,10 @@ Prototip: https://claude.ai/artifact/CsZ9gmphcQVhPwVcujyrQA (özel). 2.1 ile ayn
 - Gün sayfası kaydı önce ekrana yazar; hızlı art arda dokunuşlar kaybolmaz. Hedefi tamamlamak için ✓ düğmesi eklendi.
 - Karşılama ekranında hatırlatma saati seçilebiliyor.
 - Bugün satırı dokunmatik Chrome'da açılır açılmaz kapanıyordu: açan dokunuşun `click`'i yeni çıkan başlığa düşüyordu. `swallowClick` bu ilk `click`'i yutar.
+
+## Widget yenilemesi (29 Aralık)
+- Seri alevi ve eski logo işareti kalktı. Küçük, orta ve büyük widget'ta rakamda çatlak ve altın izler var; büyük boyda kaç kez geri dönüldüğü yazıyor. Kilit ekranı boyları değişmedi.
+- `useSeams.ts` içindeki çizim `UpkeptWidget.swift` içindeki `seamLines` ile aynı olmalı. Birini değiştirirsen diğerini de değiştir, yoksa widget ile uygulama farklı çizer.
+- Uygulama widget'a bugünden önceki dönüşleri ve ara uzunluğunu yollar (`returnsBefore`). Sonraki günleri widget kendi hesaplar, uygulama açılmasa da çatlak çıkar.
+- Tekil metinler: `t()` çağrısında `n` 1 ise ve dilde `<anahtar>One` varsa o kullanılır.
+- 29 Aralık tarihli `Upkept 2.2 (21).xcarchive` bu değişiklikleri içermiyor, yükleme.
